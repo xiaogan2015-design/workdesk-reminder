@@ -42,7 +42,7 @@
 
 - 构建产出 `dist/WorkDesk.exe`。[StateChecks.cs](./tests/StateChecks.cs) 覆盖状态、存储、时间和导出。[DesktopChecks.cs](./tests/DesktopChecks.cs) 覆盖 WPF 与桌面交互。可用 `./build.ps1 -DesktopChecks` 单独构建 `dist/DesktopChecks.exe`。
 - XAML 作为资源随 EXE 打包，启动时由 `XamlReader.Load` 解析。修改 XAML、资源键、控件名称或模板后，编译通过仍需跑桌面检查。涉及布局、托盘、剪贴板或导出时，再用样例走一遍对应入口，记录实际看到的结果。
-- 发布新版时同步更新 `Program.cs` 中两个版本号及 [WorkDesk.manifest](./src/WorkDesk.manifest) 中的版本号，用 `release/WorkDesk-vX.Y.Z.exe` 命名成品，更新 README 下载链接及实际文件的 SHA-256。`dist/` 是本地构建目录，用户数据和真实工作截图留在本地。
-- 开工确认仓库和当前分支。已授权里程碑推送时，每次只提交与该里程碑相关的改动，运行有关检查后正常推送并核对 GitHub 上的结果。
+- 发布新版时同步更新 `Program.cs` 中两个版本号及 [WorkDesk.manifest](./src/WorkDesk.manifest) 中的版本号，用 `release/WorkDesk-vX.Y.Z.exe` 命名成品，更新 README 下载链接及实际文件的 SHA-256。在 [CHANGELOG.md](./CHANGELOG.md) 记录相对上一版的用户可见改动和升级要点。`dist/` 是本地构建目录，用户数据和真实工作截图留在本地。
+- 开工确认仓库和当前分支。每次提交写明改动和原因，只纳入与当前里程碑相关的内容。运行有关检查后，按用户授权的目标正常推送并逐一核对结果。
 
 新回归查明后，把复现条件、应保留的行为和验证方式补到对应小节。
