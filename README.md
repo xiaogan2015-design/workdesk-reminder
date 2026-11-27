@@ -4,13 +4,13 @@
 
 ## 下载
 
-[下载待办笔记 v1.5.1](./release/WorkDesk-v1.5.1.exe?raw=true)
+[下载待办笔记 v1.5.2](./release/WorkDesk-v1.5.2.exe?raw=true)
 
 下载后双击 EXE，即可在装有 .NET Framework 4.8 或 4.8.1 的 Windows 10／11 上运行。更新前请先从托盘退出旧版，再打开新版。
 
-SHA-256：`e14d2a45567393ad6c9ab346b2d8f5aa77b594bfbf1b6105b159d32e9fe763df`
+SHA-256：`f4e098de57e95f7919e5cb2b725a4411fbcca8502fa0aeec2ed3cd6ca2adc475`
 
-[查看 v1.5.1 的改动与升级说明](./CHANGELOG.md#v151)
+[查看 v1.5.2 的改动与升级说明](./CHANGELOG.md#v152)
 
 ## 界面预览
 
