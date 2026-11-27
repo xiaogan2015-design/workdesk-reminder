@@ -10,7 +10,7 @@
 
 下载后双击 EXE，即可在装有 .NET Framework 4.8 或 4.8.1 的 Windows 10／11 上运行。更新前请先从托盘退出旧版，再打开新版。
 
-SHA-256：`f9e3b8c0fa7b8c5a62614a3d70955cd046a584342cc808c8fb4a6321452cc8b6`
+SHA-256：`44a32b0d15c4ac2bb401bccf9b60819fe3cf7ef4e0bb780d3e0dbdd14fa12653`
 
 [查看 v1.8.2 的改动](./CHANGELOG.md#v182)
 
