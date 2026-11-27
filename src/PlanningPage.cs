@@ -4,6 +4,9 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Media;
+using System.Windows.Shapes;
 
 namespace WorkDesk
 {
@@ -194,47 +197,24 @@ namespace WorkDesk
         private Grid BuildQuadrantMatrix(WorkItem[] pending)
         {
             var matrix = new Grid { Margin = new Thickness(0, 12, 0, 0) };
-            matrix.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(80) });
+            matrix.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(88) });
             matrix.ColumnDefinitions.Add(new ColumnDefinition());
             matrix.ColumnDefinitions.Add(new ColumnDefinition());
             matrix.RowDefinitions.Add(new RowDefinition());
             matrix.RowDefinitions.Add(new RowDefinition());
             matrix.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
-            var vertical = new DockPanel { Margin = new Thickness(0, 5, 8, 5) };
-            var high = Ui.Text("高 ↑", "Hint");
-            var low = Ui.Text("低", "Hint");
-            DockPanel.SetDock(high, Dock.Top);
-            DockPanel.SetDock(low, Dock.Bottom);
-            vertical.Children.Add(high);
-            vertical.Children.Add(low);
-            var important = Ui.Text("重要程度", "Hint");
-            important.VerticalAlignment = VerticalAlignment.Center;
-            important.TextWrapping = TextWrapping.Wrap;
-            vertical.Children.Add(important);
+            var vertical = QuadrantAxis("重要程度", true);
+            vertical.Margin = new Thickness(0, 0, 3, 6);
             Grid.SetRowSpan(vertical, 2);
             matrix.Children.Add(vertical);
 
-            var horizontal = new DockPanel { Margin = new Thickness(5, 0, 5, 0) };
-            var left = Ui.Text("低", "Hint");
-            var right = Ui.Text("高", "Hint");
-            DockPanel.SetDock(right, Dock.Right);
-            horizontal.Children.Add(right);
-            horizontal.Children.Add(left);
-            var urgent = Ui.Text("紧急程度 →", "Hint");
-            urgent.HorizontalAlignment = HorizontalAlignment.Center;
-            horizontal.Children.Add(urgent);
+            var horizontal = QuadrantAxis("紧急程度", false);
+            horizontal.Margin = new Thickness(6, 0, 0, 0);
             Grid.SetRow(horizontal, 2);
             Grid.SetColumn(horizontal, 1);
             Grid.SetColumnSpan(horizontal, 2);
             matrix.Children.Add(horizontal);
-
-            var axis = new Border { BorderBrush = Ui.Color("#DDD3EF"), BorderThickness = new Thickness(1, 0, 0, 1),
-                IsHitTestVisible = false, Margin = new Thickness(0, 0, 0, 3) };
-            Grid.SetColumn(axis, 1);
-            Grid.SetColumnSpan(axis, 2);
-            Grid.SetRowSpan(axis, 2);
-            matrix.Children.Add(axis);
 
             var positions = new[] { TaskQuadrant.Schedule, TaskQuadrant.DoNow, TaskQuadrant.Reduce, TaskQuadrant.Delegate };
             for (int i = 0; i < positions.Length; i++)
@@ -245,6 +225,65 @@ namespace WorkDesk
                 matrix.Children.Add(button);
             }
             return matrix;
+        }
+
+        private static Border QuadrantAxis(string name, bool vertical)
+        {
+            var panel = new DockPanel();
+            var rail = QuadrantRail(vertical);
+            DockPanel.SetDock(rail, vertical ? Dock.Right : Dock.Top);
+            panel.Children.Add(rail);
+
+            var labels = new DockPanel();
+            var high = Ui.Text("高", "Hint");
+            high.FontWeight = FontWeights.SemiBold;
+            high.Foreground = Ui.Color("#623DBA");
+            DockPanel.SetDock(high, vertical ? Dock.Top : Dock.Right);
+            labels.Children.Add(high);
+            var low = Ui.Text("低", "Hint");
+            DockPanel.SetDock(low, vertical ? Dock.Bottom : Dock.Left);
+            labels.Children.Add(low);
+            var title = Ui.Text(name, "Hint");
+            title.Foreground = Ui.Color("#514073");
+            title.FontWeight = FontWeights.SemiBold;
+            title.VerticalAlignment = VerticalAlignment.Center;
+            title.HorizontalAlignment = vertical ? HorizontalAlignment.Left : HorizontalAlignment.Center;
+            title.TextWrapping = TextWrapping.Wrap;
+            labels.Children.Add(title);
+            panel.Children.Add(labels);
+            var axis = new Border { Child = panel, Background = Ui.Color("#F8F5FE"), BorderBrush = Ui.Color("#EDE5FA"),
+                BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8),
+                Padding = vertical ? new Thickness(6, 8, 4, 8) : new Thickness(9, 3, 9, 5) };
+            AutomationProperties.SetName(axis, name + (vertical ? "，向上越高" : "，向右越高"));
+            return axis;
+        }
+
+        private static Grid QuadrantRail(bool vertical)
+        {
+            var rail = new Grid { IsHitTestVisible = false };
+            if (vertical) rail.Width = 13;
+            else rail.Height = 13;
+            var ticks = new UniformGrid { Rows = vertical ? 5 : 1, Columns = vertical ? 1 : 5 };
+            for (int i = 0; i < 5; i++)
+                ticks.Children.Add(new Border { Background = Ui.Color("#C7B7ED"), Width = vertical ? 9 : 1, Height = vertical ? 1 : 9,
+                    VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center });
+            rail.Children.Add(ticks);
+            var fill = new LinearGradientBrush(Color.FromRgb(220, 207, 247), Color.FromRgb(106, 62, 208),
+                vertical ? new Point(0.5, 1) : new Point(0, 0.5), vertical ? new Point(0.5, 0) : new Point(1, 0.5));
+            rail.Children.Add(new Border { Background = fill, CornerRadius = new CornerRadius(2),
+                Width = vertical ? 3 : Double.NaN, Height = vertical ? Double.NaN : 3,
+                HorizontalAlignment = vertical ? HorizontalAlignment.Center : HorizontalAlignment.Stretch,
+                VerticalAlignment = vertical ? VerticalAlignment.Stretch : VerticalAlignment.Center,
+                Margin = vertical ? new Thickness(0, 3, 0, 3) : new Thickness(3, 0, 3, 0) });
+            rail.Children.Add(new Ellipse { Fill = Brushes.White, Stroke = Ui.Color("#B9A5E8"), StrokeThickness = 1.5,
+                Width = 7, Height = 7, HorizontalAlignment = vertical ? HorizontalAlignment.Center : HorizontalAlignment.Left,
+                VerticalAlignment = vertical ? VerticalAlignment.Bottom : VerticalAlignment.Center });
+            rail.Children.Add(new Path { Data = Geometry.Parse(vertical ? "M 0,5 L 5,0 L 10,5" : "M 0,0 L 5,5 L 0,10"),
+                Stroke = Ui.Color("#6A3ED0"), StrokeThickness = 1.8, StrokeLineJoin = PenLineJoin.Round,
+                StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
+                HorizontalAlignment = vertical ? HorizontalAlignment.Center : HorizontalAlignment.Right,
+                VerticalAlignment = vertical ? VerticalAlignment.Top : VerticalAlignment.Center });
+            return rail;
         }
 
         private Button QuadrantFilter(TaskQuadrant quadrant, WorkItem[] pending)
