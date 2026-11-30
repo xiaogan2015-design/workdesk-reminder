@@ -248,7 +248,8 @@ namespace WorkDesk
             {
                 if (i > 0) paragraph.Inlines.Add(new LineBreak());
                 var line = lines[i];
-                if (line.StartsWith("- ", StringComparison.Ordinal)) line = "•  " + line.Substring(2);
+                if (line.StartsWith("- [x] ", StringComparison.Ordinal)) line = "☑  " + line.Substring(6);
+                else if (line.StartsWith("- ", StringComparison.Ordinal)) line = "•  " + line.Substring(2);
                 AppendPreview(paragraph.Inlines, line, byId, 0);
             }
         }

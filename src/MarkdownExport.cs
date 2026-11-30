@@ -29,7 +29,7 @@ namespace WorkDesk
         {
             return String.Join("\n", items
                 .OrderBy(item => item.CompletedUtc)
-                .Select(item => "- " + Escape(Normalize(item.Title).Replace('\n', ' '))));
+                .Select(item => "- [x] " + Escape(Normalize(item.Title).Replace('\n', ' '))));
         }
 
         public static string Archive(WorkState state, DateTimeOffset now)
