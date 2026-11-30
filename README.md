@@ -4,7 +4,7 @@
 
 ## 下载
 
-[下载待办笔记 v1.9.1](./release/WorkDesk-v1.9.1.exe?raw=true) · [历史版本](https://github.com/xiaogan2015-design/workdesk-reminder/releases)
+[下载待办笔记 v1.9.1](./release/WorkDesk-v1.9.1.exe?raw=true) · [历史版本](https://codehub-g.huawei.com/g00618307/workdesk-reminder/files/releases)
 
 当前版本的单文件 EXE 为 **206 KiB（210,944 字节）**。
 
