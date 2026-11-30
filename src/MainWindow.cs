@@ -288,7 +288,9 @@ namespace WorkDesk
             if (taskEditor != null) return;
             var item = id == null ? null : state.Tasks.Find(t => t.Id == id);
             if (id != null && item == null) return;
-            var editor = new TaskEditor(this, item, result => PersistTask(id, result));
+            var now = DateTime.Now;
+            var initialDeadline = item == null ? state.NextTaskDeadline(now) : now.AddHours(1);
+            var editor = new TaskEditor(this, item, initialDeadline, result => PersistTask(id, result));
             taskEditor = editor;
             try { editor.ShowDialog(); }
             finally { taskEditor = null; }

@@ -235,6 +235,7 @@ namespace WorkDesk
         [DataMember] public ReminderSettings Settings = new ReminderSettings();
         [DataMember] public AppearanceSettings Appearance = new AppearanceSettings();
         [DataMember(EmitDefaultValue = false)] public ArchiveSettings Archiving = new ArchiveSettings();
+        [DataMember(EmitDefaultValue = false)] public int? NewTaskDeadlineMinute;
         [DataMember(EmitDefaultValue = false)] public BackupSchedule Backup;
         [DataMember(EmitDefaultValue = false)] internal List<ArchiveMonth> ArchiveMonths;
         [DataMember] public string LastDailyReminder;
@@ -244,6 +245,16 @@ namespace WorkDesk
         [DataMember(EmitDefaultValue = false)] private string[] FocusIds;
         [DataMember(EmitDefaultValue = false)] private string DailyChecklistDate;
         [DataMember(EmitDefaultValue = false)] private bool[] DailyChecklistSteps;
+
+        internal int DefaultTaskDeadlineMinute { get { return NewTaskDeadlineMinute ?? 18 * 60; } }
+
+        internal DateTime NextTaskDeadline(DateTime localNow)
+        {
+            var deadline = localNow.Date.AddMinutes(DefaultTaskDeadlineMinute);
+            if (deadline <= localNow) deadline = deadline.AddDays(1);
+            if (TimeZoneInfo.Local.IsInvalidTime(deadline)) deadline = deadline.AddDays(1);
+            return deadline;
+        }
 
         public static DateTime WeekStart(DateTime date)
         {
@@ -415,6 +426,7 @@ namespace WorkDesk
             if (Archiving == null) Archiving = new ArchiveSettings();
             if (!ArchiveSettings.IsValidDayCount(Archiving.CompletedDays)) Archiving.CompletedDays = 0;
             if (!ArchiveSettings.IsValidDayCount(Archiving.OverdueDays)) Archiving.OverdueDays = 0;
+            if (NewTaskDeadlineMinute < 0 || NewTaskDeadlineMinute >= 1440) NewTaskDeadlineMinute = null;
 
             if (Backup != null && !Backup.IsValid) Backup = null;
             ValidateTasks(Tasks);

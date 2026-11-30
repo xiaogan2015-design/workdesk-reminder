@@ -462,6 +462,9 @@ namespace WorkDesk
         {
             var panels = new StackPanel { HorizontalAlignment = HorizontalAlignment.Stretch };
             panels.Children.Add(BuildAppearanceCard());
+            var taskDefaults = BuildTaskDefaultsCard();
+            taskDefaults.Margin = new Thickness(0, 12, 0, 0);
+            panels.Children.Add(taskDefaults);
             archiveSettingsCard = BuildArchiveSettingsCard();
             archiveSettingsCard.Margin = new Thickness(0, 12, 0, 0);
             panels.Children.Add(archiveSettingsCard);
@@ -545,6 +548,37 @@ namespace WorkDesk
             trayCard.Margin = new Thickness(0, 12, 0, 0);
             panels.Children.Add(trayCard);
             return panels;
+        }
+
+        private Border BuildTaskDefaultsCard()
+        {
+            var panel = new StackPanel();
+            panel.Children.Add(Ui.Text("新建事项", "SectionTitle"));
+            var field = new StackPanel();
+            var deadline = TimeBox(state.DefaultTaskDeadlineMinute);
+            Ui.Label(field, "默认截止时间（24 小时制）", deadline);
+            var hint = Ui.Text("当天已到这个时间时，默认截止日期为次日。", "Hint");
+            hint.Margin = new Thickness(0, 6, 0, 0);
+            field.Children.Add(hint);
+            panel.Children.Add(Ui.FormGroup(field));
+            var save = Ui.Button("保存默认时间", delegate {
+                TimeSpan time;
+                if (!Ui.TryTime(deadline.Text, out time))
+                {
+                    Banner("请输入有效的截止时间，例如 18:00。");
+                    deadline.Focus();
+                    return;
+                }
+                var next = state.Copy();
+                next.NewTaskDeadlineMinute = (int)time.TotalMinutes;
+                if (!Commit(next)) return;
+                deadline.Text = Ui.Clock(next.DefaultTaskDeadlineMinute);
+                Banner("新建事项的默认截止时间已保存。");
+            }, "Primary");
+            save.HorizontalAlignment = HorizontalAlignment.Left;
+            save.Margin = new Thickness(0, 13, 0, 0);
+            panel.Children.Add(save);
+            return Ui.Card(panel);
         }
 
         private Border BuildArchiveSettingsCard()
