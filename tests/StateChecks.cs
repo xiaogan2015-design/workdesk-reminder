@@ -311,8 +311,9 @@ internal static class StateChecks
         var legacyStore = new StateStore(Path.Combine(folder, "legacy-data"));
         Directory.CreateDirectory(legacyStore.DataDirectory);
         var current = new WorkState { Backup = interval };
-        var active = new WorkItem { Title = "当前事项" };
-        var historic = new WorkItem { Title = "归档事项", ArchivedUtc = january.ToUniversalTime(), CompletedUtc = january.AddDays(-9).ToUniversalTime() };
+        var active = new WorkItem { Title = "当前事项", Notes = "Release follow-up" };
+        var historic = new WorkItem { Title = "归档事项", Notes = "Release review",
+            ArchivedUtc = january.ToUniversalTime(), CompletedUtc = january.AddDays(-9).ToUniversalTime() };
         current.Tasks.AddRange(new[] { active, historic });
         current.SetSummary(today, false, "截图总结\n" + image.Marker, today.ToUniversalTime(),
             new System.Collections.Generic.List<SummaryImage> { image });
@@ -350,6 +351,7 @@ internal static class StateChecks
             recovered.Tasks.Any(item => item.Id == historic.Id && item.ArchivedUtc == historic.ArchivedUtc) &&
             recovered.FindSummary(today, false).Images.Single().Png == image.Png && recovered.Backup.Days == 9,
             "The scheduled JSON alone restores the active task, history, original image and settings.");
+        CheckTaskSearch(legacyStore, backupPath, today, active, historic);
 
         var targetPath = Path.Combine(folder, "relocated-data");
         var original = File.ReadAllText(legacyStore.FilePath);
@@ -374,5 +376,38 @@ internal static class StateChecks
         File.WriteAllText(Path.Combine(legacyStore.DataDirectory, "data-directory.txt"), absentPath);
         try { StateStore.Open(legacyStore.DataDirectory).Load(); throw new Exception("Unavailable locations cannot open with empty data."); }
         catch (IOException) { Check(!Directory.Exists(absentPath), "An unavailable custom directory never starts with an empty state."); }
+    }
+
+    private static void CheckTaskSearch(StateStore store, string backupPath, DateTime today, WorkItem active, WorkItem historic)
+    {
+        var state = store.Load();
+        var token = System.Threading.CancellationToken.None;
+        var current = TaskSearchResult.Find(store, state, "  release  ", TaskSearchScope.CurrentAndArchive, null, token);
+        Check(current.Hits.Select(hit => hit.Item.Id).SequenceEqual(new[] { active.Id, historic.Id }) &&
+            current.Hits[0].CanEdit && !current.Hits[1].CanEdit && current.Hits[1].Source.StartsWith("归档"),
+            "Search matches notes case-insensitively and identifies both current and archived tasks.");
+        Check(!state.ArchiveMonths.Single().Items.IsValueCreated && !state.FindSummary(today, false).Body.IsValueCreated,
+            "Searching leaves the archive cache and report bodies unloaded.");
+
+        var older = new WorkState();
+        var deleted = new WorkItem { Title = "备份里才有的 RELEASE 事项" };
+        older.Tasks.AddRange(new[] { active, deleted });
+        store.WriteAutomaticBackup(today.AddDays(-1), older);
+        var damaged = Path.Combine(store.BackupDirectory, "WorkDesk-" + WorkState.PeriodKey(today.AddDays(-2), false) + ".json");
+        File.WriteAllText(damaged, "invalid JSON");
+        var all = TaskSearchResult.Find(store, state, "release", TaskSearchScope.IncludeAutomaticBackups, null, token);
+        Check(all.Hits.Select(hit => hit.Item.Id).SequenceEqual(new[] { active.Id, historic.Id, deleted.Id }) &&
+            !all.Hits[2].CanEdit && all.Hits[2].BackupPath != null,
+            "Automatic backup search finds deleted tasks and keeps current or archived copies when they also match.");
+        Check(all.UnreadableSources.SequenceEqual(new[] { Path.GetFileName(damaged) }),
+            "A damaged backup is reported without dropping results from other sources.");
+
+        string original = File.ReadAllText(backupPath);
+        var backup = TaskSearchResult.Find(store, state, "归档事项", TaskSearchScope.BackupFile, backupPath, token);
+        Check(backup.Hits.Single().Item.Id == historic.Id && backup.Hits.Single().BackupPath == backupPath &&
+            !backup.Hits.Single().CanEdit && File.ReadAllText(backupPath) == original,
+            "Searching a selected complete backup reads its archived tasks without writing to the backup.");
+        var partial = TaskSearchResult.Find(store, state, "release", TaskSearchScope.BackupFile, store.FilePath, token);
+        Check(partial.Hits.Count == 0 && partial.UnreadableSources.Count == 1, "An active split state file is not accepted as a complete backup.");
     }
 }

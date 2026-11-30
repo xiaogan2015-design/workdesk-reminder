@@ -130,6 +130,50 @@ namespace WorkDesk
             CheckDailySummaryPrefill(store);
             CheckSummaryFormatting(store);
             CheckPlanningAndCalendar(store);
+            CheckTaskSearch(store);
+        }
+
+        private static void CheckTaskSearch(StateStore store)
+        {
+            var state = new WorkState();
+            state.Tasks.Add(new WorkItem { Title = "项目核对", Notes = "当前搜索样例" });
+            state.Tasks.Add(new WorkItem { Title = "旧版核对", Notes = "归档搜索样例", ArchivedUtc = DateTime.UtcNow });
+            store.Save(state);
+            var window = new MainWindow(store, store.Load());
+            window.Show();
+            bool exercised = false;
+            Exception failure = null;
+            window.Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(delegate {
+                var dialog = Application.Current.Windows.OfType<TaskSearchDialog>().Single();
+                exercised = true;
+                try
+                {
+                    Find<TextBox>(dialog, "事项搜索关键词").Text = "搜索样例";
+                    var results = Find<ListBox>(dialog, "事项搜索结果");
+                    Click(Descendants<Button>(dialog).Single(button => button.Content as string == "搜索"));
+                    var frame = new DispatcherFrame();
+                    var deadline = DateTime.UtcNow.AddSeconds(5);
+                    var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(20) };
+                    timer.Tick += delegate { if (results.Items.Count != 0 || DateTime.UtcNow >= deadline) frame.Continue = false; };
+                    timer.Start();
+                    try { Dispatcher.PushFrame(frame); }
+                    finally { timer.Stop(); }
+
+                    var details = Find<TextBox>(dialog, "事项详情");
+                    var edit = Descendants<Button>(dialog).Single(button => button.Content as string == "编辑当前事项");
+                    Check(results.Items.Count == 2 && details.Text.Contains("当前搜索样例") && edit.IsEnabled,
+                        "The workbench search opens, displays matching notes and can edit a current task.");
+                    results.SelectedIndex = 1;
+                    Check(details.IsReadOnly && details.Text.Contains("归档搜索样例") && !edit.IsEnabled,
+                        "An archived search result shows its full notes and cannot be edited.");
+                }
+                catch (Exception ex) { failure = ex; }
+                finally { dialog.Close(); }
+            }));
+            Click(window.Element<Button>("SearchTasks"));
+            window.Close();
+            if (failure != null) throw new InvalidOperationException("Task search dialog check failed.", failure);
+            Check(exercised, "The workbench button opens the search dialog.");
         }
 
         private static void CheckTaskDeadlineDefaults(StateStore store)
