@@ -25,10 +25,9 @@ namespace WorkDesk
             return "# " + SummaryTitle(weekly, date) + "\n\n" + WithFinalNewline(body);
         }
 
-        public static string CompletedItems(IEnumerable<WorkItem> items, DateTime date)
+        public static string CompletedItems(IEnumerable<WorkItem> items)
         {
             return String.Join("\n", items
-                .Where(item => item.CompletedUtc.HasValue && item.CompletedUtc.Value.ToLocalTime().Date == date.Date)
                 .OrderBy(item => item.CompletedUtc)
                 .Select(item => "- " + Escape(Normalize(item.Title).Replace('\n', ' '))));
         }
