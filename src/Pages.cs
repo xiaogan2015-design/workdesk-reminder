@@ -63,6 +63,12 @@ namespace WorkDesk
             Element<Button>("OpenSettings").Click += delegate { OpenSettings(); };
             Element<Button>("CopyPlan").Click += delegate { ExportPlan(true); };
             Element<Button>("ExportPlan").Click += delegate { ExportPlan(false); };
+            Element<Button>("SearchTasks").Click += delegate { OpenTaskSearch(); };
+            PreviewKeyDown += delegate(object sender, KeyEventArgs e) {
+                if (e.Key != Key.F || Keyboard.Modifiers != ModifierKeys.Control || (page != DeskPage.Desk && page != DeskPage.Archive)) return;
+                e.Handled = true;
+                OpenTaskSearch();
+            };
             var pageScroll = Element<ScrollViewer>("PageScroll");
             pageScroll.ScrollChanged += delegate(object sender, ScrollChangedEventArgs e) {
                 if (!ReferenceEquals(e.OriginalSource, pageScroll) || e.ViewportHeightChange == 0) return;
@@ -147,6 +153,10 @@ namespace WorkDesk
             var settings = Ui.Button("归档设置", delegate { OpenSettings(true); });
             DockPanel.SetDock(settings, Dock.Right);
             header.Children.Add(settings);
+            var search = Ui.Button("搜索事项", delegate { OpenTaskSearch(); }, "Quiet");
+            search.Margin = new Thickness(0, 0, 8, 0);
+            DockPanel.SetDock(search, Dock.Right);
+            header.Children.Add(search);
             archiveCount = Ui.Text("", "SectionTitle");
             archiveCount.VerticalAlignment = VerticalAlignment.Center;
             header.Children.Add(archiveCount);
@@ -159,6 +169,13 @@ namespace WorkDesk
             content.Children.Add(archiveRows);
             RefreshArchivedTasks();
             SetPage(DeskPage.Archive, "事项归档", Ui.Card(content));
+        }
+
+        private void OpenTaskSearch()
+        {
+            if (taskEditor != null) return;
+            var dialog = new TaskSearchDialog(this, store, state, TaskCaption);
+            if (dialog.ShowDialog() == true && OpenWorkbench(false)) EditTask(dialog.SelectedTaskId);
         }
 
         private void RefreshArchivedTasks()

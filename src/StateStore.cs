@@ -156,6 +156,27 @@ namespace WorkDesk
             return items;
         }
 
+        internal List<WorkItem> ReadArchiveForSearch(ArchiveMonth month)
+        {
+            return month.Items.IsValueCreated ? month.Items.Value : ReadArchive(ArchivePath(month));
+        }
+
+        [DataContract]
+        private sealed class BackupTasks
+        {
+            [DataMember(IsRequired = true)] public int Version { get; set; }
+            [DataMember(IsRequired = true)] public List<WorkItem> Tasks { get; set; }
+        }
+
+        internal static List<WorkItem> ReadBackupTasks(string path)
+        {
+            var backup = Read<BackupTasks>(path, FileShare.Read | FileShare.Delete);
+            if (backup.Version != 1 || backup.Tasks == null)
+                throw new InvalidDataException("请选择待办笔记导出的完整 JSON 备份。");
+            WorkState.ValidateTasks(backup.Tasks);
+            return backup.Tasks;
+        }
+
         public void Save(WorkState state)
         {
             if (requireExisting && !File.Exists(FilePath) && !File.Exists(FilePath + ".bak"))
@@ -258,17 +279,21 @@ namespace WorkDesk
 
         internal DateTime? LatestAutomaticBackup()
         {
-            if (!Directory.Exists(BackupDirectory)) return null;
-            DateTime? latest = null;
-            foreach (string file in Directory.EnumerateFiles(BackupDirectory, BackupPrefix + "*.json"))
-            {
+            return AutomaticBackupFiles().Select(file => (DateTime?)DateTime.ParseExact(
+                Path.GetFileNameWithoutExtension(file).Substring(BackupPrefix.Length), DateFormat, CultureInfo.InvariantCulture)).FirstOrDefault();
+        }
+
+        internal IEnumerable<string> AutomaticBackupFiles()
+        {
+            string[] files;
+            try { files = Directory.GetFiles(BackupDirectory, BackupPrefix + "*.json"); }
+            catch (DirectoryNotFoundException) { return Enumerable.Empty<string>(); }
+            return files.Where(file => {
                 string name = Path.GetFileNameWithoutExtension(file);
                 DateTime day;
-                if (name.StartsWith(BackupPrefix, StringComparison.Ordinal) &&
-                    DateTime.TryParseExact(name.Substring(BackupPrefix.Length), DateFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out day) &&
-                    (!latest.HasValue || day > latest.Value)) latest = day;
-            }
-            return latest;
+                return name.StartsWith(BackupPrefix, StringComparison.Ordinal) && DateTime.TryParseExact(
+                    name.Substring(BackupPrefix.Length), DateFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out day);
+            }).OrderByDescending(Path.GetFileName, StringComparer.Ordinal);
         }
 
         internal void WriteAutomaticBackup(DateTime day, WorkState state)
@@ -346,9 +371,9 @@ namespace WorkDesk
             finally { if (File.Exists(temporary)) File.Delete(temporary); }
         }
 
-        private static T Read<T>(string path) where T : class
+        private static T Read<T>(string path, FileShare share = FileShare.Read) where T : class
         {
-            using (var input = File.OpenRead(path))
+            using (var input = new FileStream(path, FileMode.Open, FileAccess.Read, share))
             {
                 var data = new DataContractJsonSerializer(typeof(T)).ReadObject(input) as T;
                 if (data == null) throw new InvalidDataException("WorkDesk data is empty.");
