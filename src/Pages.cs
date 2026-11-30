@@ -268,7 +268,7 @@ namespace WorkDesk
             var header = Element<DockPanel>("PageHeader");
             double headerHeight = summaryFullScreen ? 0 : header.ActualHeight + header.Margin.Top + header.Margin.Bottom;
             var viewport = Element<ScrollViewer>("PageScroll").ViewportHeight;
-            double minimum = 535 + Math.Max(0, state.Appearance.InterfaceSize - AppearanceSettings.DefaultSize) * 10;
+            double minimum = 570 + Math.Max(0, state.Appearance.InterfaceSize - AppearanceSettings.DefaultSize) * 10;
             summaryLayout.Height = Math.Max(minimum, viewport - margin.Top - margin.Bottom - headerHeight);
         }
 
@@ -337,15 +337,9 @@ namespace WorkDesk
                 if (completed.Length > 0)
                     new TextRange(summaryInput.Document.ContentStart, summaryInput.Document.ContentEnd).Text = completed;
             }
-            var toolbar = new DockPanel { Margin = new Thickness(0, 16, 0, 6) };
-            var paste = Ui.Button("粘贴图片", delegate { summaryInput.PasteImage(true); }, "Quiet");
-            paste.ToolTip = "也可以在正文中按 Ctrl+V 粘贴剪贴板截图";
-            paste.Padding = new Thickness(10, 5, 10, 5);
-            DockPanel.SetDock(paste, Dock.Right);
-            toolbar.Children.Add(paste);
-            toolbar.Children.Add(new TextBlock { Text = "总结正文", FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+            editorHeader.Children.Add(new TextBlock { Text = "总结正文", FontWeight = FontWeights.SemiBold,
+                Margin = new Thickness(0, 16, 0, 6) });
             AutomationProperties.SetName(summaryInput, "总结正文");
-            editorHeader.Children.Add(toolbar);
             DockPanel.SetDock(editorHeader, Dock.Top);
             form.Children.Add(editorHeader);
             var actions = new WrapPanel { Margin = new Thickness(0, 11, 0, 0) };
@@ -376,7 +370,7 @@ namespace WorkDesk
             }
             DockPanel.SetDock(actions, Dock.Bottom);
             form.Children.Add(actions);
-            form.Children.Add(summaryInput);
+            form.Children.Add(BuildSummaryPaper(summaryInput));
             form.PreviewKeyDown += delegate(object sender, KeyEventArgs e) {
                 if (e.Key == Key.S && Keyboard.Modifiers == ModifierKeys.Control)
                 {

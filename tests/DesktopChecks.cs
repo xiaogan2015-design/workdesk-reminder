@@ -128,6 +128,7 @@ namespace WorkDesk
             CheckTaskArchiving(store);
             CheckHelpPage(store);
             CheckDailySummaryPrefill(store);
+            CheckSummaryFormatting(store);
             CheckPlanningAndCalendar(store);
         }
 
@@ -276,6 +277,77 @@ namespace WorkDesk
             Check(store.Load().FindSummary(today, true) == null &&
                 reloaded.Element<TextBlock>("PageTitle").Text == "工作台", "Save and leave also clears a blank weekly report.");
             reloaded.Close();
+        }
+
+        private static void CheckSummaryFormatting(StateStore store)
+        {
+            var date = DateTime.Today.AddDays(-5);
+            var window = new MainWindow(store, store.Load());
+            window.Show();
+            window.OpenSummary(date, false);
+            var editor = Find<SummaryEditor>(window, "总结正文");
+            var colors = Find<ComboBox>(window, "编辑纸色");
+            colors.SelectedIndex = 1;
+            Check(!window.HasUnsavedSummary, "Changing the paper color does not edit the Markdown.");
+
+            SetBody(editor, "需要核对");
+            var run = editor.Document.Blocks.OfType<Paragraph>().First().Inlines.OfType<Run>().First();
+            editor.Selection.Select(run.ContentStart, run.ContentEnd);
+            var bold = Find<Button>(window, "粗体");
+            Click(bold);
+            Check(editor.ReadMarkdown() == "**需要核对**", "The bold button adds Markdown delimiters around the selection.");
+            Click(bold);
+            Check(editor.ReadMarkdown() == "需要核对", "Applying the same style again removes the delimiters.");
+            SetBody(editor, "");
+            Click(bold);
+            editor.CaretPosition.InsertTextInRun("这周重点");
+            Check(editor.ReadMarkdown() == "**这周重点**", "Without a selection the toolbar puts the caret between the delimiters.");
+
+            SetBody(editor, "第一项\n第二项");
+            editor.SelectAll();
+            var list = Find<Button>(window, "项目符号");
+            Click(list);
+            Check(editor.ReadMarkdown() == "- 第一项\n- 第二项", "The list button applies to all selected logical lines.");
+            editor.SelectAll();
+            Click(list);
+            Check(editor.ReadMarkdown() == "第一项\n第二项", "Reapplying the list removes both prefixes.");
+
+            const string sample = "- **粗体** *斜体* <u>下划线</u> ~~删除线~~\n后续";
+            SetBody(editor, sample);
+            editor.CaretPosition = editor.Document.ContentEnd.GetInsertionPosition(LogicalDirection.Backward);
+            var pixel = BitmapSource.Create(1, 1, 96, 96, PixelFormats.Bgra32, null, new byte[] { 160, 80, 40, 255 }, 4);
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(pixel));
+            var filename = Path.Combine(Path.GetDirectoryName(store.FilePath), "summary-format-test.png");
+            using (var output = File.Create(filename)) encoder.Save(output);
+            editor.InsertImageFile(filename);
+            var attachments = new List<SummaryImage>();
+            string markdown = editor.ReadMarkdown(attachments);
+            Check(attachments.Count == 1 && markdown.StartsWith(sample), "A locally inserted image uses the existing Markdown attachment representation.");
+            var finalLine = editor.Document.Blocks.OfType<Paragraph>().Last();
+            editor.Selection.Select(finalLine.ContentStart, finalLine.ContentEnd);
+            Click(bold);
+            markdown = editor.ReadMarkdown();
+            Check(markdown.EndsWith("**后续" + attachments[0].Marker + "**"), "Applying a style to text and an image preserves the attachment marker.");
+
+            Click(Descendants<Button>(window).Single(button => button.Content as string == "预览"));
+            var preview = Find<SummaryEditor>(window, "总结格式预览");
+            var inlines = preview.Document.Blocks.OfType<Paragraph>().First().Inlines;
+            var spans = inlines.OfType<Span>().ToArray();
+            Check(preview.IsReadOnly && spans.Length == 5 && spans[0].FontWeight == FontWeights.Bold &&
+                spans[1].FontStyle == FontStyles.Italic && spans[2].TextDecorations == TextDecorations.Underline &&
+                spans[3].TextDecorations == TextDecorations.Strikethrough && spans[4].Inlines.OfType<InlineUIContainer>().Count() == 1 &&
+                inlines.OfType<Run>().First().Text.StartsWith("•"), "Preview renders the toolbar styles, bullets and the inserted image.");
+            Click(Descendants<Button>(window).Single(button => button.Content as string == "返回编辑"));
+            Check(editor.ReadMarkdown() == markdown, "Returning to edit preserves the original Markdown source.");
+            Click(Descendants<Button>(window).Single(button => button.Content as string == "保存总结"));
+            var saved = store.Load().FindSummary(date, false);
+            Check(saved.Text == markdown && saved.Images.Single().Id == attachments[0].Id, "Saving keeps the Markdown and existing attachment format.");
+            window.OpenSummary(date, true);
+            window.OpenSummary(date, false);
+            Check(Find<SummaryEditor>(window, "总结正文").ReadMarkdown() == markdown &&
+                Find<ComboBox>(window, "编辑纸色").SelectedIndex == 1, "Reopening the report preserves Markdown and the session paper color.");
+            window.Close();
         }
 
         private static void CheckDeletePrompt(MainWindow window, StateStore store, bool confirm)
