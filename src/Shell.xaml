@@ -99,7 +99,11 @@
                                     </StackPanel>
                                     <TextBlock Text="事项清单" Style="{StaticResource SectionTitle}" VerticalAlignment="Center" />
                                 </DockPanel>
-                                <WrapPanel x:Name="Filters" Margin="0,0,0,11" />
+                                <DockPanel Margin="0,0,0,11">
+                                    <Button x:Name="SearchTasks" DockPanel.Dock="Right" Content="搜索事项" Style="{StaticResource Quiet}"
+                                            Padding="9,5" Margin="6,0,0,4" VerticalAlignment="Top" ToolTip="搜索事项（Ctrl+F）" />
+                                    <WrapPanel x:Name="Filters" />
+                                </DockPanel>
                                 <ScrollViewer x:Name="TaskListScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" MaxHeight="395" Focusable="False">
                                     <StackPanel x:Name="TaskRows" />
                                 </ScrollViewer>
