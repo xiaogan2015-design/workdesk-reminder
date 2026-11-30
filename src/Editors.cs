@@ -168,7 +168,7 @@ namespace WorkDesk
         private readonly DateTimeInput completedInput;
         private readonly TextBlock error = Ui.Text("", "Hint");
 
-        public TaskEditor(Window owner, WorkItem item, Func<WorkItem, bool> persist)
+        public TaskEditor(Window owner, WorkItem item, DateTime initialDeadline, Func<WorkItem, bool> persist)
         {
             original = item ?? new WorkItem();
             this.persist = persist;
@@ -192,7 +192,7 @@ namespace WorkDesk
             lead.Text = original.LeadMinutes.ToString(CultureInfo.InvariantCulture);
             scheduled.IsChecked = item == null || original.DueUtc.HasValue;
             completed.IsChecked = original.CompletedUtc.HasValue;
-            dueInput = new DateTimeInput("截止", original.DueUtc.HasValue ? original.DueUtc.Value.ToLocalTime() : DateTime.Now.AddHours(1));
+            dueInput = new DateTimeInput("截止", original.DueUtc.HasValue ? original.DueUtc.Value.ToLocalTime() : initialDeadline);
             completedInput = new DateTimeInput("完成", original.CompletedUtc.HasValue ? original.CompletedUtc.Value.ToLocalTime() : DateTime.Now);
 
             var form = new StackPanel();
