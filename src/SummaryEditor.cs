@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -15,9 +16,11 @@ namespace WorkDesk
 {
     internal sealed class SummaryEditor : RichTextBox
     {
+        private static readonly Regex PreviewInline = new Regex(
+            @"(?<!\\)(?:\*\*\*(?<both>[^*]+)\*\*\*|\*\*(?<bold>.+?)\*\*|\*(?<italic>[^*]+)\*|<u>(?<underline>.+?)</u>|~~(?<strike>.+?)~~)");
         private readonly Action<string> feedback;
 
-        public SummaryEditor(WorkSummary saved, Action<string> feedback)
+        public SummaryEditor(WorkSummary saved, Action<string> feedback, bool preview = false)
         {
             this.feedback = feedback;
             MinHeight = 250;
@@ -32,7 +35,17 @@ namespace WorkDesk
             Document.Resources.Add(typeof(Paragraph), new Style(typeof(Paragraph)) {
                 Setters = { new Setter(Paragraph.MarginProperty, new Thickness(0)) }
             });
-            Load(saved == null ? "" : saved.Text, saved == null ? null : saved.Images);
+            IsReadOnly = preview;
+            Load(saved == null ? "" : saved.Text, saved == null ? null : saved.Images, preview);
+            if (preview) return;
+            PreviewKeyDown += delegate(object sender, KeyEventArgs e) {
+                if (Keyboard.Modifiers != ModifierKeys.Control) return;
+                if (e.Key == Key.B) ToggleMarkdown("**", "**");
+                else if (e.Key == Key.I) ToggleMarkdown("*", "*");
+                else if (e.Key == Key.U) ToggleMarkdown("<u>", "</u>");
+                else return;
+                e.Handled = true;
+            };
             CommandManager.AddPreviewCanExecuteHandler(this, delegate(object sender, CanExecuteRoutedEventArgs e) {
                 if (e.Command == EditingCommands.ToggleBullets || e.Command == EditingCommands.ToggleNumbering)
                 {
@@ -57,6 +70,90 @@ namespace WorkDesk
                 else if (e.SourceDataObject.GetDataPresent(DataFormats.Text)) e.FormatToApply = DataFormats.Text;
                 else e.CancelCommand();
             });
+        }
+
+        internal void ToggleMarkdown(string open, string close)
+        {
+            Focus();
+            bool empty = Selection.IsEmpty;
+            var start = Selection.Start.GetPositionAtOffset(0, LogicalDirection.Backward);
+            var end = Selection.End.GetPositionAtOffset(0, LogicalDirection.Forward);
+            LockCurrentUndoUnit();
+            BeginChange();
+            try
+            {
+                if (empty)
+                {
+                    var run = new Run(open + close, CaretPosition);
+                    CaretPosition = run.ContentStart.GetPositionAtOffset(open.Length, LogicalDirection.Forward);
+                }
+                else if (Selection.Text.Length >= open.Length + close.Length &&
+                    start.GetTextInRun(LogicalDirection.Forward).StartsWith(open, StringComparison.Ordinal) &&
+                    end.GetTextInRun(LogicalDirection.Backward).EndsWith(close, StringComparison.Ordinal))
+                {
+                    new TextRange(end.GetPositionAtOffset(-close.Length), end).Text = "";
+                    new TextRange(start, start.GetPositionAtOffset(open.Length)).Text = "";
+                    Selection.Select(start, end);
+                }
+                else
+                {
+                    end.InsertTextInRun(close);
+                    start.InsertTextInRun(open);
+                    Selection.Select(start, end);
+                }
+            }
+            finally { EndChange(); }
+            LockCurrentUndoUnit();
+        }
+
+        internal void ToggleMarkdownBullets()
+        {
+            Focus();
+            var lines = new List<TextPointer>();
+            foreach (var paragraph in Document.Blocks.OfType<Paragraph>())
+            {
+                lines.Add(paragraph.ContentStart);
+                lines.AddRange(paragraph.Inlines.OfType<LineBreak>().Select(line => line.ElementEnd));
+            }
+            if (lines.Count == 0) lines.Add(CaretPosition);
+            int first = Math.Max(0, lines.FindLastIndex(line => line.CompareTo(Selection.Start) <= 0));
+            var selected = lines.Skip(first).TakeWhile((line, index) => index == 0 || line.CompareTo(Selection.End) < 0).ToArray();
+            bool remove = selected.All(StartsWithBullet);
+            LockCurrentUndoUnit();
+            BeginChange();
+            try
+            {
+                foreach (var line in selected.Reverse())
+                {
+                    if (remove)
+                    {
+                        var content = line.GetInsertionPosition(LogicalDirection.Forward);
+                        new TextRange(content, content.GetPositionAtOffset(2)).Text = "";
+                    }
+                    else if (!StartsWithBullet(line)) line.InsertTextInRun("- ");
+                }
+            }
+            finally { EndChange(); }
+            LockCurrentUndoUnit();
+        }
+
+        private static bool StartsWithBullet(TextPointer line)
+        {
+            var text = line.GetInsertionPosition(LogicalDirection.Forward);
+            return text.GetTextInRun(LogicalDirection.Forward).StartsWith("- ", StringComparison.Ordinal);
+        }
+
+        internal void InsertImageFile(string path)
+        {
+            try
+            {
+                using (var input = File.OpenRead(path))
+                {
+                    var image = BitmapDecoder.Create(input, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnDemand);
+                    InsertImage(image.Frames[0]);
+                }
+            }
+            catch (Exception ex) { feedback("图片插入失败。" + ex.Message); }
         }
 
         public bool PasteImage(bool explicitRequest)
@@ -135,32 +232,93 @@ namespace WorkDesk
             }
         }
 
-        private void Load(string markdown, List<SummaryImage> images)
+        private void Load(string markdown, List<SummaryImage> images, bool preview)
         {
             Document.Blocks.Clear();
             var paragraph = new Paragraph();
             Document.Blocks.Add(paragraph);
             var byId = (images ?? new List<SummaryImage>()).ToDictionary(image => image.Id);
-            int position = 0;
-            foreach (System.Text.RegularExpressions.Match match in SummaryImage.Reference.Matches(markdown))
+            if (!preview)
             {
-                SummaryImage attachment;
-                if (!byId.TryGetValue(match.Groups[1].Value, out attachment)) continue;
-                AppendText(paragraph, markdown.Substring(position, match.Index - position));
-                paragraph.Inlines.Add(new InlineUIContainer(MakeFigure(attachment)) { Tag = attachment });
-                position = match.Index + match.Length;
+                AppendImages(paragraph.Inlines, markdown, byId);
+                return;
             }
-            AppendText(paragraph, markdown.Substring(position));
+            var lines = markdown.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+            for (int i = 0; i < lines.Length; i++)
+            {
+                if (i > 0) paragraph.Inlines.Add(new LineBreak());
+                var line = lines[i];
+                if (line.StartsWith("- ", StringComparison.Ordinal)) line = "•  " + line.Substring(2);
+                AppendPreview(paragraph.Inlines, line, byId, 0);
+            }
         }
 
-        private static void AppendText(Paragraph paragraph, string text)
+        private void AppendImages(InlineCollection inlines, string markdown, Dictionary<string, SummaryImage> images)
+        {
+            int position = 0;
+            foreach (Match match in SummaryImage.Reference.Matches(markdown))
+            {
+                SummaryImage attachment;
+                if (!images.TryGetValue(match.Groups[1].Value, out attachment)) continue;
+                AppendText(inlines, markdown.Substring(position, match.Index - position));
+                inlines.Add(new InlineUIContainer(MakeFigure(attachment)) { Tag = attachment });
+                position = match.Index + match.Length;
+            }
+            AppendText(inlines, markdown.Substring(position));
+        }
+
+        private static void AppendText(InlineCollection inlines, string text)
         {
             var lines = text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
             for (int i = 0; i < lines.Length; i++)
             {
-                if (i > 0) paragraph.Inlines.Add(new LineBreak());
-                if (lines[i].Length > 0) paragraph.Inlines.Add(new Run(lines[i]));
+                if (i > 0) inlines.Add(new LineBreak());
+                if (lines[i].Length > 0) inlines.Add(new Run(lines[i]));
             }
+        }
+
+        private void AppendPreview(InlineCollection inlines, string text, Dictionary<string, SummaryImage> images, int depth)
+        {
+            int position = 0;
+            if (depth < 6)
+            {
+                foreach (Match match in PreviewInline.Matches(text))
+                {
+                    if (match.Index > position) AppendImages(inlines, text.Substring(position, match.Index - position), images);
+                    var span = new Span();
+                    string content;
+                    if (match.Groups["both"].Success)
+                    {
+                        span.FontWeight = FontWeights.Bold;
+                        span.FontStyle = FontStyles.Italic;
+                        content = match.Groups["both"].Value;
+                    }
+                    else if (match.Groups["bold"].Success)
+                    {
+                        span.FontWeight = FontWeights.Bold;
+                        content = match.Groups["bold"].Value;
+                    }
+                    else if (match.Groups["italic"].Success)
+                    {
+                        span.FontStyle = FontStyles.Italic;
+                        content = match.Groups["italic"].Value;
+                    }
+                    else if (match.Groups["underline"].Success)
+                    {
+                        span.TextDecorations = TextDecorations.Underline;
+                        content = match.Groups["underline"].Value;
+                    }
+                    else
+                    {
+                        span.TextDecorations = TextDecorations.Strikethrough;
+                        content = match.Groups["strike"].Value;
+                    }
+                    AppendPreview(span.Inlines, content, images, depth + 1);
+                    inlines.Add(span);
+                    position = match.Index + match.Length;
+                }
+            }
+            if (position < text.Length) AppendImages(inlines, text.Substring(position), images);
         }
 
         private Border MakeFigure(SummaryImage attachment)
@@ -168,7 +326,7 @@ namespace WorkDesk
             var figure = new Border {
                 CornerRadius = new CornerRadius(8), Background = Ui.Color("#F5F2FC"), BorderBrush = Ui.Color("#DDD4F3"),
                 BorderThickness = new Thickness(1), Padding = new Thickness(5), Margin = new Thickness(2, 4, 4, 4),
-                ToolTip = "右键复制或移除图片"
+                ToolTip = IsReadOnly ? "右键复制图片" : "右键复制或移除图片"
             };
             AutomationProperties.SetName(figure, "总结截图");
             try
@@ -191,7 +349,7 @@ namespace WorkDesk
                 if (parent != null) new TextRange(parent.ElementStart, parent.ElementEnd).Text = "";
             };
             context.Items.Add(copy);
-            context.Items.Add(remove);
+            if (!IsReadOnly) context.Items.Add(remove);
             figure.ContextMenu = context;
             return figure;
         }
