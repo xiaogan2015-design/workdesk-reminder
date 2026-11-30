@@ -60,6 +60,7 @@ namespace WorkDesk
             var rows = window.Element<StackPanel>("TaskRows");
             Check(window.Element<TextBlock>("PendingCount").Text == "0", "An empty dashboard starts at zero.");
             WithEditor(add, editor => {
+                Check(Find<TextBox>(editor, "截止时间").Text == "18:00", "New tasks use the default 18:00 deadline.");
                 Click(Descendants<Button>(editor).Single(b => (string)b.Content == "保存事项"));
                 Check(Descendants<TextBlock>(editor).Any(t => t.Text == "请输入事项标题。"), "Blank titles stay in the editor.");
                 Find<TextBox>(editor, "事项标题").Text = "核对计划";
@@ -122,11 +123,59 @@ namespace WorkDesk
             reopened.Close();
 
             CheckSummariesAndReminders(store);
+            CheckTaskDeadlineDefaults(store);
             CheckTaskShortcutsAndScrolling(store);
             CheckTaskArchiving(store);
             CheckHelpPage(store);
             CheckDailySummaryPrefill(store);
             CheckPlanningAndCalendar(store);
+        }
+
+        private static void CheckTaskDeadlineDefaults(StateStore store)
+        {
+            var state = new WorkState();
+            var date = new DateTime(2026, 11, 30);
+            var oldDeadline = date.AddHours(12).AddMinutes(47);
+            state.Tasks.Add(new WorkItem { Title = "保留原截止时间", DueUtc = oldDeadline.ToUniversalTime() });
+            store.Save(state);
+            var legacy = store.Load();
+            Check(legacy.NextTaskDeadline(date.AddHours(17)) == date.AddHours(18) &&
+                legacy.NextTaskDeadline(date.AddHours(18)) == date.AddDays(1).AddHours(18),
+                "Old data defaults to 18:00 and uses the next day at the deadline.");
+
+            var window = new MainWindow(store, legacy);
+            window.Show();
+            Click(window.Element<Button>("SettingsNav"));
+            var input = Find<TextBox>(window, "默认截止时间（24 小时制）");
+            var save = Descendants<Button>(window).Single(button => button.Content as string == "保存默认时间");
+            Check(input.Text == "18:00", "Settings displays the effective default.");
+            input.Text = "25:00";
+            Click(save);
+            Check(store.Load().DefaultTaskDeadlineMinute == 18 * 60, "Invalid settings do not change the saved default.");
+            input.Text = "00:00";
+            Click(save);
+            window.Close();
+
+            var persisted = store.Load();
+            Check(persisted.DefaultTaskDeadlineMinute == 0, "Midnight is saved and can be loaded.");
+            var reopened = new MainWindow(store, persisted);
+            reopened.Show();
+            WithEditor(Find<Button>(reopened.Element<StackPanel>("TaskRows"), "编辑事项：保留原截止时间"), editor => {
+                Check(Find<TextBox>(editor, "截止时间").Text == "12:47" &&
+                    Find<DatePicker>(editor, "截止日期").SelectedDate == oldDeadline.Date,
+                    "Editing an existing task preserves its saved deadline.");
+            });
+            var expected = persisted.NextTaskDeadline(DateTime.Now);
+            WithEditor(reopened.Element<Button>("NewTask"), editor => {
+                Check(Find<TextBox>(editor, "截止时间").Text == "00:00" &&
+                    Find<DatePicker>(editor, "截止日期").SelectedDate == expected.Date,
+                    "New tasks use the configured cutoff after reopening the application.");
+                Find<TextBox>(editor, "事项标题").Text = "使用默认时间";
+                Click(Descendants<Button>(editor).Single(button => button.Content as string == "保存事项"));
+            });
+            Check(store.Load().Tasks.Single(task => task.Title == "使用默认时间").DueUtc.Value.ToLocalTime() == expected,
+                "Saving a new task persists the displayed default deadline.");
+            reopened.Close();
         }
 
         private static void CheckHelpPage(StateStore store)
@@ -297,9 +346,12 @@ namespace WorkDesk
                     "Restoring from the archive preserves the original completion time.");
                 window.Close();
                 host.Tick(now.AddDays(2));
-                Check(!window.IsVisible && store.Load().FilterTasks(TaskFilter.Archived, now).Count() == 2 &&
+                var archived = store.Load().FilterTasks(TaskFilter.Archived, now).ToArray();
+                Check(!window.IsVisible && archived.Length == 2 &&
                     !app.Windows.OfType<ReminderPopup>().Any(), "The hidden window archives aged tasks, keeps a restored task, and skips archived reminders.");
                 window.ShowWorkspace();
+                var archivedMonth = WorkState.ArchiveMonthKey(archived.Single(item => item.Id == recentOverdue.Id));
+                Find<ComboBox>(page, "归档月份").SelectedItem = archivedMonth;
                 Check(Find<Button>(page, "恢复归档事项：近期逾期") != null, "Background archiving updates the open archive page.");
                 Click(window.Element<Button>("DeskNav"));
                 Click(window.Element<Button>("CompletedShortcut"));
