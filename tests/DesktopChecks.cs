@@ -209,7 +209,7 @@ namespace WorkDesk
         private static void CheckDailySummaryPrefill(StateStore store)
         {
             var today = DateTime.Today;
-            var state = new WorkState();
+            var state = new WorkState { DailyClearedOn = WorkState.PeriodKey(today, false) };
             state.Tasks.Add(new WorkItem { Title = "当天完成 [评审]", CompletedUtc = today.AddHours(9).ToUniversalTime() });
             state.Tasks.Add(new WorkItem { Title = "昨天完成", CompletedUtc = today.AddDays(-1).AddHours(9).ToUniversalTime() });
             state.Tasks.Add(new WorkItem { Title = "当天截止但未完成", DueUtc = today.AddHours(16).ToUniversalTime() });
@@ -226,7 +226,8 @@ namespace WorkDesk
                 "An empty weekly report stays blank.");
             window.OpenSummary(today, false);
             var editor = Find<SummaryEditor>(window, "总结正文");
-            Check(editor.ReadMarkdown() == "- 当天完成 \\[评审\\]\n- 稍后完成", "An empty daily report lists only today's completed tasks, ordered by completion time.");
+            Check(editor.ReadMarkdown() == "- 当天完成 \\[评审\\]\n- 稍后完成",
+                "A legacy clear flag no longer blocks today's completions, which appear in order.");
             Check(window.HasUnsavedSummary && store.Load().FindSummary(today, false) == null, "Prefilled text is an unsaved draft.");
 
             SetBody(editor, "我写的总结");
@@ -276,6 +277,12 @@ namespace WorkDesk
             RespondToSummaryDialog(reloaded, delegate { Click(reloaded.Element<Button>("DeskNav")); }, "保存并离开");
             Check(store.Load().FindSummary(today, true) == null &&
                 reloaded.Element<TextBlock>("PageTitle").Text == "工作台", "Save and leave also clears a blank weekly report.");
+            var rows = reloaded.Element<StackPanel>("TaskRows");
+            Find<CheckBox>(rows, "标记完成：当天截止但未完成").IsChecked = true;
+            reloaded.OpenSummary(today, false);
+            Check(Find<SummaryEditor>(reloaded, "总结正文").ReadMarkdown() == "- 当天截止但未完成" &&
+                reloaded.HasUnsavedSummary && store.Load().FindSummary(today, false) == null,
+                "Completing another task after clearing prefills only that task as a new draft.");
             reloaded.Close();
         }
 

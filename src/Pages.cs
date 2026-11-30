@@ -330,10 +330,9 @@ namespace WorkDesk
             var prior = state.FindSummary(summaryDate, summaryWeekly);
             summaryInput = new SummaryEditor(prior, Banner) { Style = Ui.Style("SummarySurface") };
             savedSummary = summaryInput.ReadMarkdown();
-            if (!summaryWeekly && summaryDate == DateTime.Today && String.IsNullOrWhiteSpace(savedSummary) &&
-                state.DailyClearedOn != WorkState.PeriodKey(summaryDate, false))
+            if (!summaryWeekly && summaryDate == DateTime.Today && String.IsNullOrWhiteSpace(savedSummary))
             {
-                var completed = MarkdownExport.CompletedItems(state.Tasks, summaryDate);
+                var completed = MarkdownExport.CompletedItems(state.DailyPrefillItems(summaryDate));
                 if (completed.Length > 0)
                     new TextRange(summaryInput.Document.ContentStart, summaryInput.Document.ContentEnd).Text = completed;
             }

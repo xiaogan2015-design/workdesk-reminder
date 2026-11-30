@@ -241,6 +241,7 @@ namespace WorkDesk
         [DataMember] public string LastDailyReminder;
         [DataMember] public string LastWeeklyReminder;
         [DataMember(EmitDefaultValue = false)] public string DailyClearedOn;
+        [DataMember(EmitDefaultValue = false)] private Dictionary<string, DateTime> dailyClearedCompletions;
         [DataMember(EmitDefaultValue = false)] private string FocusDate;
         [DataMember(EmitDefaultValue = false)] private string[] FocusIds;
         [DataMember(EmitDefaultValue = false)] private string DailyChecklistDate;
@@ -309,12 +310,30 @@ namespace WorkDesk
             if (String.IsNullOrWhiteSpace(text))
             {
                 if (summary != null && !weekly && date.Date == updatedUtc.ToLocalTime().Date)
+                {
                     DailyClearedOn = summary.Period;
+                    dailyClearedCompletions = CompletedOn(date).ToDictionary(item => item.Id, item => item.CompletedUtc.Value);
+                }
                 return;
             }
             Summaries.Add(new WorkSummary {
                 Period = PeriodKey(date, weekly), Weekly = weekly, Text = text, UpdatedUtc = updatedUtc,
                 Images = images != null && images.Count != 0 ? new List<SummaryImage>(images) : null
+            });
+        }
+
+        private IEnumerable<WorkItem> CompletedOn(DateTime date)
+        {
+            return Tasks.Where(item => item.CompletedUtc.HasValue && item.CompletedUtc.Value.ToLocalTime().Date == date.Date);
+        }
+
+        internal IEnumerable<WorkItem> DailyPrefillItems(DateTime date)
+        {
+            var completed = CompletedOn(date);
+            if (DailyClearedOn != PeriodKey(date, false) || dailyClearedCompletions == null) return completed;
+            return completed.Where(item => {
+                DateTime clearedCompletion;
+                return !dailyClearedCompletions.TryGetValue(item.Id, out clearedCompletion) || clearedCompletion != item.CompletedUtc.Value;
             });
         }
 
