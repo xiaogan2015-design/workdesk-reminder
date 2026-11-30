@@ -322,7 +322,7 @@ namespace WorkDesk
             });
         }
 
-        private IEnumerable<WorkItem> CompletedOn(DateTime date)
+        internal IEnumerable<WorkItem> CompletedOn(DateTime date)
         {
             return Tasks.Where(item => item.CompletedUtc.HasValue && item.CompletedUtc.Value.ToLocalTime().Date == date.Date);
         }
