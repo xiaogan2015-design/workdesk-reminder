@@ -336,8 +336,43 @@ namespace WorkDesk
                 if (completed.Length > 0)
                     new TextRange(summaryInput.Document.ContentStart, summaryInput.Document.ContentEnd).Text = completed;
             }
-            editorHeader.Children.Add(new TextBlock { Text = "总结正文", FontWeight = FontWeights.SemiBold,
-                Margin = new Thickness(0, 16, 0, 6) });
+            var bodyHeader = new DockPanel { Margin = new Thickness(0, 12, 0, 6) };
+            if (!summaryWeekly && summaryDate == DateTime.Today)
+            {
+                var editor = summaryInput;
+                var fill = Ui.Button("填入今日完成", delegate {
+                    if (summaryWeekly || summaryDate != DateTime.Today || editor.Visibility != Visibility.Visible ||
+                        !String.IsNullOrWhiteSpace(editor.ReadMarkdown())) return;
+                    string completed = MarkdownExport.CompletedItems(state.CompletedOn(summaryDate));
+                    if (completed.Length == 0) { Banner("今天还没有完成的事项。"); return; }
+                    editor.Focus();
+                    editor.LockCurrentUndoUnit();
+                    editor.BeginChange();
+                    try
+                    {
+                        editor.SelectAll();
+                        editor.Selection.Text = completed;
+                        editor.CaretPosition = editor.Document.ContentEnd;
+                    }
+                    finally { editor.EndChange(); }
+                    editor.LockCurrentUndoUnit();
+                    Banner("已填入今日完成事项。");
+                }, "Quiet");
+                fill.Padding = new Thickness(9, 5, 9, 5);
+                fill.ToolTip = "日报正文为空时填入今天完成的全部事项";
+                ToolTipService.SetShowOnDisabled(fill, true);
+                Action updateFill = delegate {
+                    fill.IsEnabled = editor.Visibility == Visibility.Visible && String.IsNullOrWhiteSpace(editor.ReadMarkdown());
+                };
+                editor.TextChanged += delegate { updateFill(); };
+                editor.IsVisibleChanged += delegate { updateFill(); };
+                updateFill();
+                DockPanel.SetDock(fill, Dock.Right);
+                bodyHeader.Children.Add(fill);
+            }
+            bodyHeader.Children.Add(new TextBlock { Text = "总结正文", FontWeight = FontWeights.SemiBold,
+                VerticalAlignment = VerticalAlignment.Center });
+            editorHeader.Children.Add(bodyHeader);
             AutomationProperties.SetName(summaryInput, "总结正文");
             DockPanel.SetDock(editorHeader, Dock.Top);
             form.Children.Add(editorHeader);

@@ -208,6 +208,7 @@ namespace WorkDesk
 
         private static void CheckDailySummaryPrefill(StateStore store)
         {
+            const string fillLabel = "填入今日完成";
             var today = DateTime.Today;
             var state = new WorkState { DailyClearedOn = WorkState.PeriodKey(today, false) };
             state.Tasks.Add(new WorkItem { Title = "当天完成 [评审]", CompletedUtc = today.AddHours(9).ToUniversalTime() });
@@ -220,18 +221,24 @@ namespace WorkDesk
 
             var window = new MainWindow(store, store.Load());
             window.Show();
-            Check(window.OpenSummary(today.AddDays(-1), false) && Find<SummaryEditor>(window, "总结正文").ReadMarkdown() == "",
-                "An empty past daily report stays blank.");
-            Check(window.OpenSummary(today, true) && Find<SummaryEditor>(window, "总结正文").ReadMarkdown() == "",
-                "An empty weekly report stays blank.");
+            Check(window.OpenSummary(today.AddDays(-1), false) && Find<SummaryEditor>(window, "总结正文").ReadMarkdown() == "" &&
+                !Descendants<Button>(window).Any(button => button.Content as string == fillLabel),
+                "A past daily report stays blank and does not offer today's completed tasks.");
+            Check(window.OpenSummary(today, true) && Find<SummaryEditor>(window, "总结正文").ReadMarkdown() == "" &&
+                !Descendants<Button>(window).Any(button => button.Content as string == fillLabel),
+                "A weekly report stays blank and does not offer today's completed tasks.");
             window.OpenSummary(today, false);
             var editor = Find<SummaryEditor>(window, "总结正文");
-            Check(editor.ReadMarkdown() == "- 当天完成 \\[评审\\]\n- 稍后完成",
+            const string todayChecklist = "- [x] 当天完成 \\[评审\\]\n- [x] 稍后完成";
+            Check(editor.ReadMarkdown() == todayChecklist,
                 "A legacy clear flag no longer blocks today's completions, which appear in order.");
             Check(window.HasUnsavedSummary && store.Load().FindSummary(today, false) == null, "Prefilled text is an unsaved draft.");
 
             SetBody(editor, "我写的总结");
-            Check(window.OpenSummary(today, false) && editor.ReadMarkdown() == "我写的总结", "Reopening the same editor leaves handwritten text intact.");
+            var fill = Descendants<Button>(window).Single(button => button.Content as string == fillLabel);
+            Click(fill);
+            Check(!fill.IsEnabled && window.OpenSummary(today, false) && editor.ReadMarkdown() == "我写的总结",
+                "The manual fill button leaves handwritten text intact.");
             Click(Descendants<Button>(window).Single(button => button.Content as string == "保存总结"));
             window.OpenSummary(today, true);
             window.OpenSummary(today, false);
@@ -246,7 +253,9 @@ namespace WorkDesk
             window.OpenSummary(today, true);
             window.OpenSummary(today, false);
             editor = Find<SummaryEditor>(window, "总结正文");
-            Check(SummaryImage.Reference.IsMatch(imageOnly) && editor.ReadMarkdown() == imageOnly,
+            fill = Descendants<Button>(window).Single(button => button.Content as string == fillLabel);
+            Click(fill);
+            Check(!fill.IsEnabled && SummaryImage.Reference.IsMatch(imageOnly) && editor.ReadMarkdown() == imageOnly,
                 "A report containing only an image is not considered blank.");
             var savedButtons = Descendants<Button>(window).ToArray();
             var period = WorkState.PeriodKey(today, false);
@@ -267,8 +276,25 @@ namespace WorkDesk
             var reloaded = new MainWindow(store, store.Load());
             reloaded.Show();
             reloaded.OpenSummary(today, false);
-            Check(Find<SummaryEditor>(reloaded, "总结正文").ReadMarkdown() == "" && !reloaded.HasUnsavedSummary,
+            reloaded.UpdateLayout();
+            editor = Find<SummaryEditor>(reloaded, "总结正文");
+            Check(editor.ReadMarkdown() == "" && !reloaded.HasUnsavedSummary,
                 "A cleared daily report stays blank after restart even when there are completed tasks today.");
+            fill = Descendants<Button>(reloaded).Single(button => button.Content as string == fillLabel);
+            SetBody(editor, " \n ");
+            Check(fill.IsEnabled, "A whitespace-only daily report enables manual fill.");
+            Click(fill);
+            Check(!fill.IsEnabled && editor.ReadMarkdown() == todayChecklist &&
+                reloaded.HasUnsavedSummary && store.Load().FindSummary(today, false) == null,
+                "Manual fill restores all of today's completions in a checked, unsaved Markdown draft.");
+            var preview = Descendants<Button>(reloaded).Single(button => button.Content as string == "预览");
+            Click(preview);
+            Check(Find<SummaryEditor>(reloaded, "总结格式预览").ReadMarkdown().StartsWith("☑  当天完成"),
+                "The summary preview displays a checked box for a completed task.");
+            Click(preview);
+            Check(editor.Undo() && String.IsNullOrWhiteSpace(editor.ReadMarkdown()), "Undo restores the blank draft after manual fill.");
+            Check(fill.IsEnabled, "Undoing manual fill makes the button available again.");
+            SetBody(editor, "");
             reloaded.OpenSummary(today, true);
             var weekly = Find<SummaryEditor>(reloaded, "总结正文");
             SetBody(weekly, "本周要清除的记录");
@@ -280,9 +306,16 @@ namespace WorkDesk
             var rows = reloaded.Element<StackPanel>("TaskRows");
             Find<CheckBox>(rows, "标记完成：当天截止但未完成").IsChecked = true;
             reloaded.OpenSummary(today, false);
-            Check(Find<SummaryEditor>(reloaded, "总结正文").ReadMarkdown() == "- 当天截止但未完成" &&
+            editor = Find<SummaryEditor>(reloaded, "总结正文");
+            Check(editor.ReadMarkdown() == "- [x] 当天截止但未完成" &&
                 reloaded.HasUnsavedSummary && store.Load().FindSummary(today, false) == null,
                 "Completing another task after clearing prefills only that task as a new draft.");
+            SetBody(editor, "");
+            Click(Descendants<Button>(reloaded).Single(button => button.Content as string == fillLabel));
+            Click(Descendants<Button>(reloaded).Single(button => button.Content as string == "保存总结"));
+            Check(store.Load().FindSummary(today, false).Text == editor.ReadMarkdown() &&
+                editor.ReadMarkdown().Split('\n').Length == 3 && !reloaded.HasUnsavedSummary,
+                "Saving a manually filled daily report persists the checked Markdown.");
             reloaded.Close();
         }
 
