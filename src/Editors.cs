@@ -31,8 +31,10 @@ namespace WorkDesk
             resources["CaptionSize"] = size - 2;
             resources["SectionSize"] = size + 5;
             resources["PageTitleSize"] = size + 12;
+            resources["WorkspaceTitleSize"] = size + 17;
             resources["HeroTitleSize"] = size + 15;
             resources["NumberSize"] = size + 9;
+            resources["WorkspaceNumberSize"] = size + 12;
             resources["EditorSize"] = (double)appearance.EditorSize;
         }
 

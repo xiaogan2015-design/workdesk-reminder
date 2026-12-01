@@ -32,7 +32,7 @@ namespace WorkDesk
 
         public string SelectedTaskId { get; private set; }
 
-        public TaskSearchDialog(Window owner, StateStore store, WorkState state, Func<WorkItem, string> taskCaption)
+        public TaskSearchDialog(Window owner, StateStore store, WorkState state, Func<WorkItem, string> taskCaption, string initialQuery)
         {
             this.store = store;
             this.state = state;
@@ -130,7 +130,12 @@ namespace WorkDesk
             var card = Ui.Card(panel);
             card.Margin = new Thickness(13);
             Content = card;
-            Loaded += delegate { query.Focus(); };
+            Loaded += delegate {
+                query.Text = initialQuery ?? "";
+                query.Focus();
+                query.SelectAll();
+                if (!String.IsNullOrWhiteSpace(query.Text)) Search(this, new RoutedEventArgs());
+            };
             Closed += delegate { if (running != null) running.Cancel(); };
         }
 

@@ -152,7 +152,7 @@ namespace WorkDesk
                 var palettes = Find<ComboBox>(window, "配色");
                 var layouts = Find<ComboBox>(window, "布局样式");
                 var apply = Descendants<Button>(window).Single(button => button.Content as string == "应用外观");
-                var colors = new[] { "#6040CB", "#2657BB", "#0B746F", "#34586C", "#875239", "#2E66A2" };
+                var colors = new[] { "#6040CB", "#2657BB", "#0B746F", "#34586C", "#986047", "#2E66A2" };
                 Check(palettes.Items.Count == 6 && layouts.Items.Count == 5, "Settings offers six palettes and five layouts.");
                 var icons = new System.Collections.Generic.HashSet<string>();
                 for (int palette = 0; palette < colors.Length; palette++)
@@ -194,6 +194,9 @@ namespace WorkDesk
                 Check(create.IsVisible && ReferenceEquals(create.Parent, window.Element<DockPanel>("PageHeader")) &&
                     window.Element<Button>("SearchTasks").IsVisible && window.Element<Button>("CopyPlan").IsVisible,
                     "The top navigation layout still exposes the task entry points.");
+                Check(ReferenceEquals(window.Element<Button>("HelpButton").Parent, window.Element<DockPanel>("TopNavActions")) &&
+                    window.Element<UniformGrid>("MetricDividers").Visibility == Visibility.Visible,
+                    "The top bar contains Help and the shared metrics band has column dividers.");
                 Check((SolidColorBrush)window.Element<Button>("DeskNav").Foreground == AppearancePalette.Brush("NavStrong") &&
                     AppearancePalette.Brush("NavStrong").Color != Colors.White, "The active item on light navigation uses dark text.");
                 Click(window.Element<Button>("PlanningNav"));
@@ -219,8 +222,13 @@ namespace WorkDesk
             state.Tasks.Add(new WorkItem { Title = "项目核对", Notes = "当前搜索样例" });
             state.Tasks.Add(new WorkItem { Title = "旧版核对", Notes = "归档搜索样例", ArchivedUtc = DateTime.UtcNow });
             store.Save(state);
-            var window = new MainWindow(store, store.Load());
+            var window = new MainWindow(store, store.Load()) { Width = 1180 };
             window.Show();
+            window.UpdateLayout();
+            var tools = window.Element<WrapPanel>("TaskTools");
+            Check(Grid.GetRow(tools) == 0 && tools.Children.Cast<FrameworkElement>().Select(child => child.Name)
+                .SequenceEqual(new[] { "TaskSearchBox", "CopyPlan", "ExportPlan" }), "The original workbench places search, copy and export together beside the heading.");
+            window.Element<TextBox>("TaskSearchInput").Text = "搜索样例";
             bool exercised = false;
             Exception failure = null;
             window.Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(delegate {
@@ -228,7 +236,8 @@ namespace WorkDesk
                 exercised = true;
                 try
                 {
-                    Find<TextBox>(dialog, "事项搜索关键词").Text = "搜索样例";
+                    Check(Find<TextBox>(dialog, "事项搜索关键词").Text == "搜索样例",
+                        "The workbench search passes the typed query through to the results window.");
                     var scopes = Find<ComboBox>(dialog, "搜索范围").Items.Cast<string>().ToArray();
                     bool explainedScopes = false;
                     dialog.Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(delegate {
@@ -245,7 +254,6 @@ namespace WorkDesk
                     Check(explainedScopes && Find<TextBox>(dialog, "事项搜索关键词").Text == "搜索样例",
                         "The search help explains every scope and preserves the typed query.");
                     var results = Find<ListBox>(dialog, "事项搜索结果");
-                    Click(Descendants<Button>(dialog).Single(button => button.Content as string == "搜索"));
                     var frame = new DispatcherFrame();
                     var deadline = DateTime.UtcNow.AddSeconds(5);
                     var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(20) };
