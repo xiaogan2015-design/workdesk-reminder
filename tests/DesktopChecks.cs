@@ -54,7 +54,7 @@ namespace WorkDesk
             Check(window.Title == "待办笔记 · WorkDesk" && Descendants<TextBlock>(window).Any(block => block.Text == "待办笔记"),
                 "The window title and sidebar show the current app name.");
             var sidebar = window.Element<Border>("Sidebar");
-            Check(Descendants<Button>(sidebar).Select(AutomationProperties.GetName).SequenceEqual(new[] { "工作台", "工作总结", "工作规划", "事项归档", "设置" }),
+            Check(Descendants<Button>(sidebar).Select(AutomationProperties.GetName).SequenceEqual(new[] { "工作台", "工作规划", "工作总结", "事项归档", "设置" }),
                 "The sidebar places the archive immediately above Settings.");
             var add = window.Element<Button>("NewTask");
             var rows = window.Element<StackPanel>("TaskRows");
@@ -131,6 +131,86 @@ namespace WorkDesk
             CheckSummaryFormatting(store);
             CheckPlanningAndCalendar(store);
             CheckTaskSearch(store);
+            CheckWorkspaceAppearance(store);
+        }
+
+        private static void CheckWorkspaceAppearance(StateStore store)
+        {
+            var state = new WorkState { Appearance = new AppearanceSettings { InterfaceSize = 20, EditorSize = 26 } };
+            state.Tasks.Add(new WorkItem { Title = "核对工作台布局", Notes = "备注必须随布局保留", DueUtc = DateTime.UtcNow.AddHours(-1) });
+            store.Save(state);
+            var window = new MainWindow(store, store.Load()) { Width = 840 };
+            var sidebar = window.Element<Border>("Sidebar");
+            var card = window.Element<Border>("TaskCard");
+            var rows = window.Element<StackPanel>("TaskRows");
+            var heading = window.Element<ContentControl>("TaskTableHeading");
+            var create = window.Element<Button>("NewTask");
+            window.Show();
+            using (var host = new DesktopHost(Application.Current, window))
+            {
+                Click(window.Element<Button>("SettingsNav"));
+                var palettes = Find<ComboBox>(window, "配色");
+                var layouts = Find<ComboBox>(window, "布局样式");
+                var apply = Descendants<Button>(window).Single(button => button.Content as string == "应用外观");
+                var colors = new[] { "#6040CB", "#2657BB", "#0B746F", "#34586C", "#875239", "#2E66A2" };
+                Check(palettes.Items.Count == 6 && layouts.Items.Count == 5, "Settings offers six palettes and five layouts.");
+                var icons = new System.Collections.Generic.HashSet<string>();
+                for (int palette = 0; palette < colors.Length; palette++)
+                {
+                    palettes.SelectedIndex = palette;
+                    for (int layout = 0; layout < layouts.Items.Count; layout++)
+                    {
+                        layouts.SelectedIndex = layout;
+                        Click(apply);
+                        window.UpdateLayout();
+                        bool top = layout == (int)WorkspaceStyle.TopNav;
+                        bool compact = layout == (int)WorkspaceStyle.Compact;
+                        var saved = store.Load().Appearance;
+                        Check((int)saved.Palette == palette && (int)saved.Layout == layout && saved.EditorSize == 26 &&
+                            AppearancePalette.Brush("Accent").Color == (Color)ColorConverter.ConvertFromString(colors[palette]) &&
+                            Grid.GetRow(sidebar) == (top ? 0 : 1) && (heading.Visibility == Visibility.Visible) == compact,
+                            "All combined settings apply independently and persist.");
+                        if (palette == (int)ThemeColor.SoftMist)
+                        {
+                            var bitmap = new FormatConvertedBitmap((BitmapSource)window.Icon, PixelFormats.Bgra32, null, 0);
+                            int stride = bitmap.PixelWidth * 4;
+                            var pixels = new byte[stride * bitmap.PixelHeight];
+                            bitmap.CopyPixels(pixels, stride, 0);
+                            icons.Add(Convert.ToBase64String(pixels));
+                        }
+                    }
+                }
+                Check(icons.Count == 5, "Each layout provides a different application icon with the same palette.");
+                Check(Grid.GetRow(window.Element<StackPanel>("RightColumn")) == 1,
+                    "At the minimum width the compact table gains the full list width and supporting cards move below.");
+                layouts.SelectedIndex = (int)WorkspaceStyle.TopNav;
+                Click(apply);
+                Click(window.Element<Button>("DeskNav"));
+                window.UpdateLayout();
+                Check(card.BorderThickness == new Thickness(1) && window.Element<Border>("FocusCard").BorderThickness == new Thickness(0) &&
+                    window.Element<Border>("TodaySummaryCard").BorderThickness == new Thickness(0) &&
+                    ((Border)rows.Children[0]).BorderThickness == new Thickness(0),
+                    "The task area is outlined and tinted right cards and task rows have no outline.");
+                Check(create.IsVisible && ReferenceEquals(create.Parent, window.Element<DockPanel>("PageHeader")) &&
+                    window.Element<Button>("SearchTasks").IsVisible && window.Element<Button>("CopyPlan").IsVisible,
+                    "The top navigation layout still exposes the task entry points.");
+                Check((SolidColorBrush)window.Element<Button>("DeskNav").Foreground == AppearancePalette.Brush("NavStrong") &&
+                    AppearancePalette.Brush("NavStrong").Color != Colors.White, "The active item on light navigation uses dark text.");
+                Click(window.Element<Button>("PlanningNav"));
+                Check(window.Element<TextBlock>("PageTitle").Text == "工作规划" &&
+                    Descendants<Button>(window).Any(button => button.Content as string == "四象限"),
+                    "The planning page retains the two planning views in top navigation.");
+                Click(window.Element<Button>("SummaryNav"));
+                Click(Descendants<Button>(window).Single(button => button.Content as string == "全屏"));
+                Check(sidebar.Visibility == Visibility.Collapsed, "Full-screen summaries hide the top navigation.");
+                Click(Descendants<Button>(window).Single(button => button.Content as string == "退出全屏"));
+                Check(sidebar.Visibility == Visibility.Visible && Grid.GetRow(sidebar) == 0, "Leaving full screen restores the top navigation.");
+            }
+            window.Close();
+            var reopened = new MainWindow(store, store.Load());
+            Check(Grid.GetRow(reopened.Element<Border>("Sidebar")) == 0 && reopened.State.Appearance.Palette == ThemeColor.SkyBlue,
+                "A fresh window starts with the saved layout and palette.");
+            reopened.Close();
         }
 
         private static void CheckTaskSearch(StateStore store)

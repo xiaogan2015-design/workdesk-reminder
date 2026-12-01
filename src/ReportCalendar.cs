@@ -52,7 +52,7 @@ namespace WorkDesk
             navigation.Children.Add(period);
             reportCalendar.Children.Add(navigation);
             reportCalendar.Children.Add(calendarYear ? YearCalendar(recorded) : MonthCalendar(recorded));
-            var legend = Ui.Text(summaryWeekly ? "紫色为已保存周报，标在周一。" : "紫色为已保存日报。", "Hint");
+            var legend = Ui.Text(summaryWeekly ? "高亮表示已保存的周报，标在周一。" : "高亮表示已保存的日报。", "Hint");
             legend.Margin = new Thickness(0, 6, 0, 0);
             reportCalendar.Children.Add(legend);
         }
@@ -94,7 +94,7 @@ namespace WorkDesk
                     grid.Children.Add(button);
                 }
                 else grid.Children.Add(new Border {
-                    Background = Ui.Color("#F4F1F9"), CornerRadius = new CornerRadius(4), Margin = new Thickness(1),
+                    Background = AppearancePalette.Brush("FieldSurface"), CornerRadius = new CornerRadius(4), Margin = new Thickness(1),
                     Child = new TextBlock { Text = number, TextAlignment = TextAlignment.Center, Margin = new Thickness(0, 3, 0, 3) }
                 });
             }
@@ -104,8 +104,8 @@ namespace WorkDesk
         private UniformGrid YearCalendar(HashSet<string> recorded)
         {
             var year = new UniformGrid { Columns = 3 };
-            var marked = Ui.Color("#7854EE");
-            var empty = Ui.Color("#EAE5F2");
+            var marked = AppearancePalette.Brush("Accent");
+            var empty = AppearancePalette.Brush("Line");
             for (int month = 1; month <= 12; month++)
             {
                 var first = new DateTime(calendarMonth.Year, month, 1);

@@ -72,11 +72,12 @@ namespace WorkDesk
 
         public static Border FormGroup(UIElement content)
         {
-            return new Border {
-                Background = Color("#F7F4FC"), BorderBrush = Color("#EBE5F5"), BorderThickness = new Thickness(1),
+            var group = new Border {
                 CornerRadius = new CornerRadius(10), Padding = new Thickness(13, 11, 13, 11),
                 Margin = new Thickness(0, 10, 0, 0), Child = content
             };
+            group.SetResourceReference(Border.BackgroundProperty, "FieldSurface");
+            return group;
         }
 
         public static void Label(Panel panel, string label, FrameworkElement control)
@@ -177,7 +178,7 @@ namespace WorkDesk
             SetResourceReference(FontFamilyProperty, "InterfaceFont");
             Foreground = owner.Foreground;
             Icon = owner.Icon;
-            Background = Ui.Color("#F5F5FB");
+            SetResourceReference(BackgroundProperty, "Canvas");
             ResizeMode = ResizeMode.NoResize;
             WindowStartupLocation = WindowStartupLocation.CenterOwner;
             ShowInTaskbar = false;

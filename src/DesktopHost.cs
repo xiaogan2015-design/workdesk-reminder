@@ -48,9 +48,9 @@ namespace WorkDesk
         private readonly Application app;
         private readonly MainWindow window;
         private readonly Forms.NotifyIcon tray;
-        private readonly Drawing.Icon icon;
+        private Drawing.Icon icon;
         private readonly Forms.ContextMenuStrip menu;
-        private readonly Drawing.Bitmap openIcon;
+        private Drawing.Bitmap openIcon;
         private readonly Drawing.Bitmap exitIcon;
         private readonly DispatcherTimer timer;
         private readonly Queue<ReminderBatch> queue = new Queue<ReminderBatch>();
@@ -61,26 +61,38 @@ namespace WorkDesk
         {
             this.app = app;
             this.window = window;
-            icon = Drawing.Icon.ExtractAssociatedIcon(StartupRegistration.Executable);
-            if (icon != null)
-                window.Icon = System.Windows.Interop.Imaging.CreateBitmapSourceFromHIcon(icon.Handle, Int32Rect.Empty,
-                    System.Windows.Media.Imaging.BitmapSizeOptions.FromEmptyOptions());
+            icon = AppearanceIcons.Create(window.State.Appearance, 32);
             menu = new Forms.ContextMenuStrip {
                 Renderer = new TrayMenuRenderer(), Padding = new Forms.Padding(7),
                 ImageScalingSize = new Drawing.Size(16, 16), MinimumSize = new Drawing.Size(152, 0)
             };
-            openIcon = TrayMenuRenderer.Icon("\uE80F", "#6040CB");
-            exitIcon = TrayMenuRenderer.Icon("\uE8AC", "#9D3E54");
+            openIcon = TrayMenuRenderer.Icon("\uE80F", TrayMenuRenderer.PaletteColor("Accent"));
+            exitIcon = TrayMenuRenderer.Icon("\uE8AC", Drawing.ColorTranslator.FromHtml("#9D3E54"));
             AddTrayItem("打开待办笔记", openIcon, "#211A37", delegate { window.ShowWorkspace(); });
             menu.Items.Add(new Forms.ToolStripSeparator());
             AddTrayItem("退出待办笔记", exitIcon, "#9D3E54", delegate { Exit(); });
             tray = new Forms.NotifyIcon { Icon = icon ?? Drawing.SystemIcons.Application, Text = "待办笔记 · WorkDesk", ContextMenuStrip = menu };
             tray.DoubleClick += delegate { window.ShowWorkspace(); };
+            window.AppearanceChanged += ChangeTrayAppearance;
             window.Closing += HideWindow;
             app.SessionEnding += SessionEnding;
 
             timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(5) };
             timer.Tick += delegate { Tick(DateTimeOffset.Now); };
+        }
+
+        private void ChangeTrayAppearance(object sender, EventArgs e)
+        {
+            var next = AppearanceIcons.Create(window.State.Appearance, 32);
+            tray.Icon = next;
+            icon.Dispose();
+            icon = next;
+            var open = TrayMenuRenderer.Icon("\uE80F", TrayMenuRenderer.PaletteColor("Accent"));
+            menu.Items[0].Image = open;
+            menu.Items[0].ForeColor = TrayMenuRenderer.PaletteColor("Ink");
+            openIcon.Dispose();
+            openIcon = open;
+            menu.Invalidate();
         }
 
         private void AddTrayItem(string label, Drawing.Image image, string color, EventHandler action)
@@ -172,6 +184,7 @@ namespace WorkDesk
             exiting = true;
             timer.Stop();
             app.SessionEnding -= SessionEnding;
+            window.AppearanceChanged -= ChangeTrayAppearance;
             window.Closing -= HideWindow;
             if (popup != null) popup.Close();
             tray.Visible = false;
@@ -189,7 +202,7 @@ namespace WorkDesk
 
         protected override void OnRenderToolStripBackground(Forms.ToolStripRenderEventArgs e)
         {
-            e.Graphics.Clear(Drawing.ColorTranslator.FromHtml("#FCFAFF"));
+            e.Graphics.Clear(PaletteColor("FieldSurface"));
         }
 
         protected override void OnRenderImageMargin(Forms.ToolStripRenderEventArgs e) { }
@@ -214,7 +227,7 @@ namespace WorkDesk
 
         protected override void OnRenderToolStripBorder(Forms.ToolStripRenderEventArgs e)
         {
-            using (var pen = new Drawing.Pen(Drawing.ColorTranslator.FromHtml("#DFD7F1")))
+            using (var pen = new Drawing.Pen(PaletteColor("Line")))
                 e.Graphics.DrawRectangle(pen, 0, 0, e.ToolStrip.Width - 1, e.ToolStrip.Height - 1);
         }
 
@@ -226,7 +239,7 @@ namespace WorkDesk
             const int corner = 12;
             if (width < corner || height < corner) return;
             using (var outline = new Drawing.Drawing2D.GraphicsPath())
-            using (var fill = new Drawing.SolidBrush(Drawing.ColorTranslator.FromHtml("#EDE7FD")))
+            using (var fill = new Drawing.SolidBrush(PaletteColor("AccentSoft")))
             {
                 outline.AddArc(1, 1, corner, corner, 180, 90);
                 outline.AddArc(width - corner, 1, corner, corner, 270, 90);
@@ -242,16 +255,22 @@ namespace WorkDesk
 
         protected override void OnRenderSeparator(Forms.ToolStripSeparatorRenderEventArgs e)
         {
-            using (var pen = new Drawing.Pen(Drawing.ColorTranslator.FromHtml("#E9E1F4")))
+            using (var pen = new Drawing.Pen(PaletteColor("Line")))
                 e.Graphics.DrawLine(pen, 7, e.Item.Height / 2, e.Item.Width - 7, e.Item.Height / 2);
         }
 
-        public static Drawing.Bitmap Icon(string glyph, string color)
+        internal static Drawing.Color PaletteColor(string key)
+        {
+            var color = AppearancePalette.Brush(key).Color;
+            return Drawing.Color.FromArgb(color.R, color.G, color.B);
+        }
+
+        public static Drawing.Bitmap Icon(string glyph, Drawing.Color color)
         {
             var bitmap = new Drawing.Bitmap(16, 16);
             using (var drawing = Drawing.Graphics.FromImage(bitmap))
             using (var font = new Drawing.Font("Segoe MDL2 Assets", 13, Drawing.GraphicsUnit.Pixel))
-            using (var brush = new Drawing.SolidBrush(Drawing.ColorTranslator.FromHtml(color)))
+            using (var brush = new Drawing.SolidBrush(color))
             {
                 drawing.TextRenderingHint = Drawing.Text.TextRenderingHint.AntiAliasGridFit;
                 drawing.DrawString(glyph, font, brush, 0, 0, Drawing.StringFormat.GenericTypographic);
@@ -268,7 +287,7 @@ namespace WorkDesk
         {
             Title = "待办笔记提醒";
             FontFamily = font;
-            Foreground = (Brush)FindResource("Ink");
+            SetResourceReference(ForegroundProperty, "Ink");
             WindowStyle = WindowStyle.None;
             WindowStartupLocation = WindowStartupLocation.Manual;
             AllowsTransparency = true;
@@ -304,7 +323,7 @@ namespace WorkDesk
             if (batch.Weekly) AddNotice(contents, StatusTone.Weekly, StatusTone.Weekly.Label, "该写本周的工作总结了。", "写周报", delegate { return open(true); });
 
             var card = Ui.Card(contents);
-            card.BorderBrush = Ui.Color("#C1B0F5");
+            card.SetResourceReference(Border.BorderBrushProperty, "Line");
             card.Padding = new Thickness(14);
             Content = card;
             Loaded += delegate { Position(); };

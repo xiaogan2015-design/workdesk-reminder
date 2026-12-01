@@ -193,6 +193,9 @@ namespace WorkDesk
         }
     }
 
+    internal enum ThemeColor { ClassicPurple, DeepBlue, Teal, SoftMist, WarmIvory, SkyBlue }
+    internal enum WorkspaceStyle { Original, Cards, Lines, TopNav, Compact }
+
     [DataContract]
     internal sealed class AppearanceSettings
     {
@@ -205,11 +208,17 @@ namespace WorkDesk
         [DataMember] public int InterfaceSize = DefaultSize;
         [DataMember] public string EditorFont;
         [DataMember] public int EditorSize = DefaultSize;
+        [DataMember(EmitDefaultValue = false)] public ThemeColor Palette;
+        [DataMember(EmitDefaultValue = false)] public WorkspaceStyle Layout;
+
+        public AppearanceSettings Copy() { return (AppearanceSettings)MemberwiseClone(); }
 
         public void Normalize()
         {
             if (InterfaceSize < MinSize || InterfaceSize > MaxInterfaceSize) InterfaceSize = DefaultSize;
             if (EditorSize < MinSize || EditorSize > MaxEditorSize) EditorSize = DefaultSize;
+            if (!Enum.IsDefined(typeof(ThemeColor), Palette)) Palette = ThemeColor.ClassicPurple;
+            if (!Enum.IsDefined(typeof(WorkspaceStyle), Layout)) Layout = WorkspaceStyle.Original;
         }
     }
 

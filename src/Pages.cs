@@ -232,6 +232,7 @@ namespace WorkDesk
         {
             if (next != DeskPage.Summary && summaryFullScreen) SetSummaryFullScreen(false);
             page = next;
+            UpdateWorkspaceAction();
             Element<TextBlock>("PageTitle").Text = title;
             Element<Button>("DeskNav").Style = Ui.Style(next == DeskPage.Desk ? "ActiveNav" : "Nav");
             Element<Button>("ArchiveNav").Style = Ui.Style(next == DeskPage.Archive ? "ActiveNav" : "Nav");
@@ -429,7 +430,7 @@ namespace WorkDesk
                     SaveSummary();
                 }
             };
-            summaryLayout.Children.Add(Ui.Card(form));
+            summaryLayout.Children.Add(WorkspacePanel(form));
 
             var history = new DockPanel();
             var calendar = BuildReportCalendar();
@@ -446,7 +447,7 @@ namespace WorkDesk
             history.Children.Add(historyHeader);
             historyRows = new StackPanel();
             history.Children.Add(new ScrollViewer { Content = historyRows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Margin = new Thickness(0, 9, 0, 0) });
-            var historyCard = Ui.Card(history);
+            var historyCard = WorkspacePanel(history, true);
             Grid.SetColumn(historyCard, 2);
             summaryLayout.Children.Add(historyCard);
             RefreshHistory();
@@ -506,7 +507,10 @@ namespace WorkDesk
         private UIElement BuildSettingsPage()
         {
             var panels = new StackPanel { HorizontalAlignment = HorizontalAlignment.Stretch };
-            panels.Children.Add(BuildAppearanceCard());
+            panels.Children.Add(BuildThemeCard());
+            var typography = BuildAppearanceCard();
+            typography.Margin = new Thickness(0, 12, 0, 0);
+            panels.Children.Add(typography);
             var taskDefaults = BuildTaskDefaultsCard();
             taskDefaults.Margin = new Thickness(0, 12, 0, 0);
             panels.Children.Add(taskDefaults);
@@ -681,14 +685,15 @@ namespace WorkDesk
             content.Children.Add(AppearanceGroup("编辑框字体", "编辑框字号", editorFont, editorSize));
             var save = Ui.Button("保存字体设置", delegate {
                 var next = state.Copy();
-                next.Appearance = new AppearanceSettings {
-                    InterfaceFont = interfaceFont.SelectedIndex > 0 ? (string)interfaceFont.SelectedItem : null,
-                    InterfaceSize = (int)interfaceSize.SelectedItem,
-                    EditorFont = editorFont.SelectedIndex > 0 ? (string)editorFont.SelectedItem : null,
-                    EditorSize = (int)editorSize.SelectedItem
-                };
+                next.Appearance = state.Appearance.Copy();
+                next.Appearance.InterfaceFont = interfaceFont.SelectedIndex > 0 ? (string)interfaceFont.SelectedItem : null;
+                next.Appearance.InterfaceSize = (int)interfaceSize.SelectedItem;
+                next.Appearance.EditorFont = editorFont.SelectedIndex > 0 ? (string)editorFont.SelectedItem : null;
+                next.Appearance.EditorSize = (int)editorSize.SelectedItem;
                 if (!Commit(next)) return;
                 Ui.ApplyTypography(state.Appearance);
+                UpdateTaskTableHeading();
+                RefreshDashboard();
                 Banner("字体和字号已保存并应用。");
             }, "Primary");
             save.HorizontalAlignment = HorizontalAlignment.Left;

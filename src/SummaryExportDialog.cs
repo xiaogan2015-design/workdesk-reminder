@@ -21,7 +21,7 @@ namespace WorkDesk
             Icon = owner.Icon;
             SetResourceReference(FontFamilyProperty, "InterfaceFont");
             Foreground = owner.Foreground;
-            Background = Ui.Color("#F5F5FB");
+            SetResourceReference(BackgroundProperty, "Canvas");
             Title = "勾选导出工作总结";
             Width = 550;
             MinHeight = 298;
