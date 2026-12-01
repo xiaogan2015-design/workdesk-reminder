@@ -193,7 +193,7 @@ namespace WorkDesk
         }
     }
 
-    internal enum ThemeColor { ClassicPurple, DeepBlue, Teal, SoftMist, WarmIvory, SkyBlue }
+    internal enum ThemeColor { ClassicPurple, DeepBlue, Teal, SoftMist, WarmIvory, SkyBlue, NeutralGray }
     internal enum WorkspaceStyle { Original, Cards, Lines, TopNav, Compact }
 
     [DataContract]
