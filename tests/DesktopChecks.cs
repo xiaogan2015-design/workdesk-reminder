@@ -153,6 +153,7 @@ namespace WorkDesk
                 var layouts = Find<ComboBox>(window, "布局样式");
                 var apply = Descendants<Button>(window).Single(button => button.Content as string == "应用外观");
                 var colors = new[] { "#6040CB", "#2657BB", "#0B746F", "#34586C", "#986047", "#2E66A2", "#454B4F" };
+                var canvases = new[] { "#F5F5FB", "#F3F7FC", "#F3F8F6", "#F4F9FB", "#FAF8F5", "#FAFCFE", "#FFFFFF" };
                 Check(palettes.Items.Count == colors.Length && layouts.Items.Count == 5 &&
                     (string)palettes.Items[(int)ThemeColor.NeutralGray] == "中性雾灰",
                     "Settings offers seven palettes, including neutral gray, and five layouts.");
@@ -168,6 +169,9 @@ namespace WorkDesk
                         bool top = layout == (int)WorkspaceStyle.TopNav;
                         bool compact = layout == (int)WorkspaceStyle.Compact;
                         var saved = store.Load().Appearance;
+                        Check(((SolidColorBrush)((Grid)window.Content).Background).Color ==
+                            (Color)ColorConverter.ConvertFromString(canvases[palette]),
+                            "The main window uses the expected canvas for each palette and layout.");
                         Check((int)saved.Palette == palette && (int)saved.Layout == layout && saved.EditorSize == 26 &&
                             AppearancePalette.Brush("Accent").Color == (Color)ColorConverter.ConvertFromString(colors[palette]) &&
                             Grid.GetRow(sidebar) == (top ? 0 : 1) && (heading.Visibility == Visibility.Visible) == compact,
@@ -202,7 +206,7 @@ namespace WorkDesk
                 Check(AppearancePalette.Brush("Canvas").Color == Color.FromRgb(242, 243, 244) &&
                     AppearancePalette.Brush("Surface").Color == Color.FromRgb(252, 252, 252) &&
                     ((SolidColorBrush)window.Element<Border>("MetricsBand").Background).Color == Color.FromRgb(226, 229, 231),
-                    "The neutral gray workbench matches the selected canvas, surface, and metrics colors.");
+                    "Neutral gray retains its dialog canvas, card surface, and metrics colors.");
                 Check((SolidColorBrush)window.Element<Button>("DeskNav").Foreground == AppearancePalette.Brush("NavStrong") &&
                     AppearancePalette.Brush("NavStrong").Color != Colors.White, "The active item on light navigation uses dark text.");
                 Click(window.Element<Button>("PlanningNav"));
