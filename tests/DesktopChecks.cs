@@ -934,7 +934,7 @@ namespace WorkDesk
             var today = DateTime.Today;
             var first = new DateTime(today.Year, today.Month, 1);
             var other = first == today ? first.AddDays(1) : first;
-            var state = new WorkState();
+            var state = new WorkState { Appearance = new AppearanceSettings { Palette = ThemeColor.SkyBlue, Layout = WorkspaceStyle.TopNav } };
             foreach (var name in new[] { "整理发布记录", "补充验收清单", "评审反馈", "下周安排" }) state.Tasks.Add(new WorkItem { Title = name });
             state.SetSummary(today, false, "今日记录", DateTime.UtcNow);
             state.SetSummary(other, false, "另一篇日报", DateTime.UtcNow);
@@ -1007,11 +1007,30 @@ namespace WorkDesk
             Click(Find<Button>(page, "按年查看记录"));
             Click(Find<Button>(page, "查看 " + today.Month + "月，已记录 2 篇"));
             var key = WorkState.PeriodKey(other, false);
+            var todayKey = WorkState.PeriodKey(today, false);
+            var accent = AppearancePalette.Brush("Accent");
+            var surface = AppearancePalette.Brush("Surface");
+            var currentDay = Find<Button>(page, "打开日报 " + todayKey);
+            var recordedDay = Find<Button>(page, "打开日报 " + key);
+            var currentHistory = Descendants<Button>(page).Single(button => button.Content as string == todayKey);
+            var recordedHistory = Descendants<Button>(page).Single(button => button.Content as string == key);
+            Check(currentDay.Background == accent && currentHistory.Background == accent &&
+                recordedDay.Background == surface && recordedHistory.Background == surface &&
+                Descendants<System.Windows.Shapes.Ellipse>(recordedDay).Single().Visibility == Visibility.Visible &&
+                Find<Button>(page, "按月查看记录").Background == accent,
+                "The current report and calendar mode use the accent fill, while other saved dates have only a dot.");
             SetBody(Find<SummaryEditor>(page, "总结正文"), "我的未保存内容");
             RespondToSummaryDialog(window, delegate { Click(Find<Button>(page, "打开日报 " + key)); }, null);
             Check(Find<SummaryEditor>(page, "总结正文").ReadMarkdown() == "我的未保存内容", "Canceling a calendar jump preserves a draft.");
             RespondToSummaryDialog(window, delegate { Click(Find<Button>(page, "打开日报 " + key)); }, "不保存并离开");
             Check(Find<SummaryEditor>(page, "总结正文").ReadMarkdown() == "另一篇日报", "A highlighted calendar day opens its saved daily report.");
+            Check(Find<Button>(page, "打开日报 " + key).Background == accent && Find<Button>(page, "打开日报 " + todayKey).Background == surface,
+                "The selected fill follows the report when switching dates.");
+            var blank = first.AddDays(2) == today ? first.AddDays(3) : first.AddDays(2);
+            window.OpenSummary(blank, false);
+            var blankCell = Find<Border>(page, WorkState.PeriodKey(blank, false));
+            Check(blankCell.Background == accent && Descendants<System.Windows.Shapes.Ellipse>(blankCell).Single().Visibility == Visibility.Hidden,
+                "A blank report date is still selected without implying that a report was saved.");
             window.OpenSummary(today, true);
             Check(Find<Button>(page, "打开周报 " + WorkState.PeriodKey(today, true)) != null &&
                 !Descendants<Button>(page).Any(button => AutomationProperties.GetName(button).StartsWith("打开日报 ")),
