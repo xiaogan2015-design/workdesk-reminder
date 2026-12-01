@@ -47,6 +47,7 @@ namespace WorkDesk
                 : Mix(palette.LightRail, palette.Accent, 0.15);
             if (original && neutral) active = Mix(palette.DarkRail, Colors.White, .17);
             Put(resources, "Canvas", palette.Canvas);
+            Put(resources, "PageCanvas", neutral ? Colors.White : palette.Canvas);
             Put(resources, "Surface", surface);
             Put(resources, "Ink", ink);
             Put(resources, "Muted", purple ? ColorOf("#635C75") : Mix(ink, Colors.White, .24));
