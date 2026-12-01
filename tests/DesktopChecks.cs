@@ -149,6 +149,21 @@ namespace WorkDesk
                 try
                 {
                     Find<TextBox>(dialog, "事项搜索关键词").Text = "搜索样例";
+                    var scopes = Find<ComboBox>(dialog, "搜索范围").Items.Cast<string>().ToArray();
+                    bool explainedScopes = false;
+                    dialog.Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(delegate {
+                        var prompt = Application.Current.Windows.OfType<DeskPrompt>().SingleOrDefault();
+                        if (prompt == null) return;
+                        try
+                        {
+                            explainedScopes = prompt.Owner == dialog && Descendants<TextBlock>(prompt)
+                                .Any(block => scopes.All(label => block.Text.Contains(label)));
+                        }
+                        finally { prompt.Close(); }
+                    }));
+                    Click(Find<Button>(dialog, "搜索范围说明"));
+                    Check(explainedScopes && Find<TextBox>(dialog, "事项搜索关键词").Text == "搜索样例",
+                        "The search help explains every scope and preserves the typed query.");
                     var results = Find<ListBox>(dialog, "事项搜索结果");
                     Click(Descendants<Button>(dialog).Single(button => button.Content as string == "搜索"));
                     var frame = new DispatcherFrame();

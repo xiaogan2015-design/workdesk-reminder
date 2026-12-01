@@ -70,6 +70,18 @@ namespace WorkDesk
             scope.Margin = new Thickness(0, 0, 7, 4);
             AutomationProperties.SetName(scope, "搜索范围");
             sources.Children.Add(scope);
+            var scopeHelp = Ui.Button("？", delegate {
+                new DeskPrompt(this, "搜索范围说明",
+                    "当前事项与归档\n同时搜索应用中保存的待办、已完成和已归档的事项。\n\n" +
+                    "当前、归档及自动备份\n再搜索自动备份，可以找到后来删除但仍保存在备份里的事项。同一事项在多处都匹配时，优先显示当前或归档记录。\n\n" +
+                    "仅指定的 JSON 备份\n点击「选择备份…」后，只搜索选中的那份完整 JSON 备份。").ShowDialog();
+            }, "Quiet");
+            scopeHelp.Padding = new Thickness(8, 5, 8, 5);
+            scopeHelp.MinWidth = 34;
+            scopeHelp.Margin = new Thickness(0, 0, 7, 4);
+            scopeHelp.ToolTip = "查看搜索范围说明";
+            AutomationProperties.SetName(scopeHelp, "搜索范围说明");
+            sources.Children.Add(scopeHelp);
             var choose = Ui.Button("选择备份…", ChooseBackup);
             choose.Margin = new Thickness(0, 0, 0, 4);
             sources.Children.Add(choose);
