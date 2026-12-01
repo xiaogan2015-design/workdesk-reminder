@@ -63,11 +63,20 @@ namespace WorkDesk
             Element<Button>("OpenSettings").Click += delegate { OpenSettings(); };
             Element<Button>("CopyPlan").Click += delegate { ExportPlan(true); };
             Element<Button>("ExportPlan").Click += delegate { ExportPlan(false); };
-            Element<Button>("SearchTasks").Click += delegate { OpenTaskSearch(); };
+            var taskSearch = Element<TextBox>("TaskSearchInput");
+            Element<Button>("SearchTasks").Click += delegate { OpenTaskSearch(taskSearch.Text); };
+            taskSearch.KeyDown += delegate(object sender, KeyEventArgs e) {
+                if (e.Key != Key.Enter) return;
+                e.Handled = true;
+                OpenTaskSearch(taskSearch.Text);
+            };
+            Element<Grid>("TaskToolbar").SizeChanged += delegate { SizeTaskToolbar(); };
+            Element<Button>("CopyPlan").SizeChanged += delegate { SizeTaskToolbar(); };
+            Element<Button>("ExportPlan").SizeChanged += delegate { SizeTaskToolbar(); };
             PreviewKeyDown += delegate(object sender, KeyEventArgs e) {
                 if (e.Key != Key.F || Keyboard.Modifiers != ModifierKeys.Control || (page != DeskPage.Desk && page != DeskPage.Archive)) return;
                 e.Handled = true;
-                OpenTaskSearch();
+                OpenTaskSearch(page == DeskPage.Desk ? taskSearch.Text : null);
             };
             var pageScroll = Element<ScrollViewer>("PageScroll");
             pageScroll.ScrollChanged += delegate(object sender, ScrollChangedEventArgs e) {
@@ -171,10 +180,10 @@ namespace WorkDesk
             SetPage(DeskPage.Archive, "事项归档", Ui.Card(content));
         }
 
-        private void OpenTaskSearch()
+        private void OpenTaskSearch(string phrase = null)
         {
             if (taskEditor != null) return;
-            var dialog = new TaskSearchDialog(this, store, state, TaskCaption);
+            var dialog = new TaskSearchDialog(this, store, state, TaskCaption, phrase);
             if (dialog.ShowDialog() == true && OpenWorkbench(false)) EditTask(dialog.SelectedTaskId);
         }
 
@@ -696,6 +705,8 @@ namespace WorkDesk
                 if (!Commit(next)) return;
                 Ui.ApplyTypography(state.Appearance);
                 UpdateTaskTableHeading();
+                UpdateWorkspaceColumns();
+                SizeTaskToolbar();
                 RefreshDashboard();
                 Banner("字体和字号已保存并应用。");
             }, "Primary");

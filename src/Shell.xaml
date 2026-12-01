@@ -4,6 +4,7 @@
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
     <Border x:Name="Sidebar" Grid.Row="1" Background="{DynamicResource NavSurface}" Padding="17,26,17,17">
         <DockPanel>
+            <DockPanel x:Name="TopNavActions" DockPanel.Dock="Right" VerticalAlignment="Center" Visibility="Collapsed" />
             <Border x:Name="LocalBadge" DockPanel.Dock="Bottom" Padding="10,10,8,10" CornerRadius="8" Background="{DynamicResource NavBadge}">
                 <StackPanel Orientation="Horizontal">
                     <Ellipse Width="7" Height="7" Fill="#8FE1C2" VerticalAlignment="Center" Margin="0,0,8,0" />
@@ -35,7 +36,7 @@
                 <DockPanel x:Name="PageHeader" Margin="0,0,0,18">
                     <Button x:Name="HelpButton" DockPanel.Dock="Right" Content="帮助" Margin="8,0,0,0"
                             Padding="11,6" VerticalAlignment="Center" />
-                    <Border DockPanel.Dock="Right" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1" Padding="11,6" CornerRadius="8" VerticalAlignment="Center">
+                    <Border x:Name="DateBadge" DockPanel.Dock="Right" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1" Padding="11,6" CornerRadius="8" VerticalAlignment="Center">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Text="&#xE787;" FontFamily="Segoe MDL2 Assets" Foreground="{DynamicResource Accent}" FontSize="13" Margin="0,0,8,0" VerticalAlignment="Center" />
                             <TextBlock x:Name="DateLabel" Style="{StaticResource Hint}" />
@@ -59,6 +60,7 @@
                         </Grid>
                     </Border>
                     <Border x:Name="MetricsBand" CornerRadius="12" Margin="0,0,0,18">
+                    <Grid>
                     <UniformGrid Columns="3">
                         <Button x:Name="PendingShortcut" Style="{StaticResource Metric}" Margin="0,0,8,0" AutomationProperties.Name="查看全部待办">
                             <DockPanel>
@@ -88,6 +90,12 @@
                             </DockPanel>
                         </Button>
                     </UniformGrid>
+                    <UniformGrid x:Name="MetricDividers" Columns="3" IsHitTestVisible="False" Visibility="Collapsed" Margin="0,14">
+                        <Border BorderBrush="{DynamicResource FieldLine}" BorderThickness="0,0,1,0" />
+                        <Border BorderBrush="{DynamicResource FieldLine}" BorderThickness="0,0,1,0" />
+                        <Border />
+                    </UniformGrid>
+                    </Grid>
                     </Border>
 
                     <Grid x:Name="WorkspaceColumns">
@@ -95,18 +103,68 @@
                         <Grid.ColumnDefinitions><ColumnDefinition Width="2.18*"/><ColumnDefinition Width="14"/><ColumnDefinition Width="*" MinWidth="197" MaxWidth="360"/></Grid.ColumnDefinitions>
                         <Border x:Name="TaskCard" Style="{StaticResource Card}" Padding="17,16" MinHeight="221" VerticalAlignment="Top">
                             <StackPanel>
-                                <DockPanel Margin="0,0,0,12">
-                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                                        <Button x:Name="CopyPlan" Content="复制清单" Padding="9,5" Margin="0,0,6,0" ToolTip="复制全部事项（含已归档）为 Markdown" />
-                                        <Button x:Name="ExportPlan" Content="导出清单" Padding="9,5" ToolTip="将全部事项导出为 Markdown 文件" />
-                                    </StackPanel>
-                                    <TextBlock Text="事项清单" Style="{StaticResource SectionTitle}" VerticalAlignment="Center" />
-                                </DockPanel>
-                                <DockPanel Margin="0,0,0,11">
-                                    <Button x:Name="SearchTasks" DockPanel.Dock="Right" Content="搜索事项" Style="{StaticResource Quiet}"
-                                            Padding="9,5" Margin="6,0,0,4" VerticalAlignment="Top" ToolTip="搜索事项（Ctrl+F）" />
-                                    <WrapPanel x:Name="Filters" />
-                                </DockPanel>
+                                <Grid x:Name="TaskToolbar" Margin="0,0,0,12">
+                                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                    <TextBlock x:Name="TaskListTitle" Text="事项清单" Style="{StaticResource SectionTitle}" VerticalAlignment="Center" />
+                                    <WrapPanel x:Name="TaskTools" Grid.Column="1" HorizontalAlignment="Right">
+                                        <Border x:Name="TaskSearchBox" Width="164" MinHeight="35" Margin="0,0,6,0"
+                                                BorderThickness="1" CornerRadius="8" Background="{DynamicResource FieldSurface}">
+                                            <Border.Style>
+                                                <Style TargetType="Border">
+                                                    <Setter Property="BorderBrush" Value="{DynamicResource FieldLine}" />
+                                                    <Style.Triggers>
+                                                        <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                                            <Setter Property="BorderBrush" Value="{DynamicResource FocusLine}" />
+                                                        </Trigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Border.Style>
+                                            <DockPanel>
+                                                <Button x:Name="SearchTasks" DockPanel.Dock="Left" Padding="8,5" BorderThickness="0" Background="Transparent"
+                                                        ToolTip="搜索事项（Ctrl+F）" AutomationProperties.Name="打开事项搜索">
+                                                    <Path Width="14" Height="14" Data="M 12,7 A 5,5 0 1 1 2,7 A 5,5 0 1 1 12,7 M 11,11 L 16,16"
+                                                          Stretch="Uniform" Stroke="{DynamicResource Muted}" StrokeThickness="1.5" />
+                                                </Button>
+                                                <Grid>
+                                                    <TextBox x:Name="TaskSearchInput" Background="Transparent" BorderThickness="0" MinHeight="0"
+                                                             Padding="0,6,6,6" VerticalContentAlignment="Center" MaxLength="240"
+                                                             AutomationProperties.Name="工作台搜索事项" />
+                                                    <TextBlock Text="搜索事项" Foreground="{DynamicResource Muted}" IsHitTestVisible="False"
+                                                               VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,6,0">
+                                                        <TextBlock.Style>
+                                                            <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+                                                                <Setter Property="Visibility" Value="Collapsed" />
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding Text, ElementName=TaskSearchInput}" Value="">
+                                                                        <Setter Property="Visibility" Value="Visible" />
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </TextBlock.Style>
+                                                    </TextBlock>
+                                                </Grid>
+                                            </DockPanel>
+                                        </Border>
+                                        <Button x:Name="CopyPlan" Padding="9,5" Margin="0,0,6,0" ToolTip="复制全部事项（含已归档）为 Markdown"
+                                                AutomationProperties.Name="复制清单">
+                                            <StackPanel Orientation="Horizontal">
+                                                <Path Width="13" Height="13" Margin="0,0,5,0" Stretch="Uniform" Stroke="{DynamicResource Muted}"
+                                                      StrokeThickness="1.4" Data="M 6,5 L 15,5 15,16 6,16 Z M 4,12 L 2,12 2,2 11,2 11,4" />
+                                                <TextBlock Text="复制清单" />
+                                            </StackPanel>
+                                        </Button>
+                                        <Button x:Name="ExportPlan" Padding="9,5" ToolTip="将全部事项导出为 Markdown 文件"
+                                                AutomationProperties.Name="导出清单">
+                                            <StackPanel Orientation="Horizontal">
+                                                <Path Width="13" Height="13" Margin="0,0,5,0" Stretch="Uniform" Stroke="{DynamicResource Muted}"
+                                                      StrokeThickness="1.4" Data="M 8,12 L 8,2 M 4,6 L 8,2 12,6 M 2,10 L 2,16 14,16 14,10" />
+                                                <TextBlock Text="导出清单" />
+                                            </StackPanel>
+                                        </Button>
+                                    </WrapPanel>
+                                </Grid>
+                                <WrapPanel x:Name="Filters" Margin="0,0,0,11" />
                                 <ContentControl x:Name="TaskTableHeading" Visibility="Collapsed" />
                                 <ScrollViewer x:Name="TaskListScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" MaxHeight="395" Focusable="False">
                                     <StackPanel x:Name="TaskRows" />

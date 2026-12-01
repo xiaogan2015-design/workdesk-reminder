@@ -269,10 +269,16 @@ namespace WorkDesk
                 details.Children.Add(notes);
             }
             bool flat = style == WorkspaceStyle.Lines || table != null;
+            bool outlined = dashboard && style == WorkspaceStyle.Cards;
             var card = flat ? new Border {
                 BorderThickness = new Thickness(0, 0, 0, 1),
                 Padding = table == null ? new Thickness(10, 9, 10, 9) : new Thickness(8, 5, 8, 5)
-            } : tone.Card(new Thickness(12, 10, 10, 10));
+            } : outlined ? Ui.Card(null) : tone.Card(new Thickness(12, 10, 10, 10));
+            if (outlined)
+            {
+                card.Padding = new Thickness(12, 10, 10, 10);
+                card.CornerRadius = new CornerRadius(9);
+            }
             if (flat) card.SetResourceReference(Border.BorderBrushProperty, "Line");
             else card.Margin = new Thickness(0, 0, 0, 8);
             if (table == null)
