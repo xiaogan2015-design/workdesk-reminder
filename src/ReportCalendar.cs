@@ -5,6 +5,8 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Media;
+using System.Windows.Shapes;
 
 namespace WorkDesk
 {
@@ -26,8 +28,8 @@ namespace WorkDesk
             var recorded = new HashSet<string>(state.Summaries.Where(report => report.Weekly == summaryWeekly).Select(report => report.Period));
             reportCalendar.Children.Clear();
             var header = new DockPanel { Margin = new Thickness(0, 0, 0, 7) };
-            var year = CalendarButton("年", "按年查看记录", delegate { calendarYear = true; RefreshReportCalendar(); }, calendarYear ? "Quiet" : null);
-            var month = CalendarButton("月", "按月查看记录", delegate { calendarYear = false; RefreshReportCalendar(); }, calendarYear ? null : "Quiet");
+            var year = CalendarButton("年", "按年查看记录", delegate { calendarYear = true; RefreshReportCalendar(); }, calendarYear ? "Primary" : null);
+            var month = CalendarButton("月", "按月查看记录", delegate { calendarYear = false; RefreshReportCalendar(); }, calendarYear ? null : "Primary");
             DockPanel.SetDock(year, Dock.Right);
             DockPanel.SetDock(month, Dock.Right);
             header.Children.Add(year);
@@ -52,7 +54,8 @@ namespace WorkDesk
             navigation.Children.Add(period);
             reportCalendar.Children.Add(navigation);
             reportCalendar.Children.Add(calendarYear ? YearCalendar(recorded) : MonthCalendar(recorded));
-            var legend = Ui.Text(summaryWeekly ? "高亮表示已保存的周报，标在周一。" : "高亮表示已保存的日报。", "Hint");
+            string mark = calendarYear ? "彩色小格" : "圆点";
+            var legend = Ui.Text(mark + (summaryWeekly ? "表示已保存的周报，标在周一。" : "表示已保存的日报。"), "Hint");
             legend.Margin = new Thickness(0, 6, 0, 0);
             reportCalendar.Children.Add(legend);
         }
@@ -84,19 +87,37 @@ namespace WorkDesk
             {
                 var day = calendarMonth.AddDays(i);
                 var key = WorkState.PeriodKey(day, false);
-                var number = day.Day.ToString(Chinese);
-                if (recorded.Contains(key))
+                bool saved = recorded.Contains(key);
+                bool selected = day == summaryDate;
+                var label = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+                var number = new TextBlock { Text = day.Day.ToString(Chinese), TextAlignment = TextAlignment.Center };
+                if (selected) number.Foreground = Brushes.White;
+                label.Children.Add(number);
+                label.Children.Add(new Ellipse {
+                    Width = 3, Height = 3, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 1, 0, 0),
+                    Fill = selected ? Brushes.White : AppearancePalette.Brush("Accent"),
+                    Visibility = saved ? Visibility.Visible : Visibility.Hidden
+                });
+                if (saved)
                 {
-                    var button = CalendarButton(number, (summaryWeekly ? "打开周报 " : "打开日报 ") + key,
-                        delegate { OpenSummary(day, summaryWeekly); }, "Quiet");
+                    var button = CalendarButton("", (summaryWeekly ? "打开周报 " : "打开日报 ") + key,
+                        delegate { OpenSummary(day, summaryWeekly); }, selected ? "Primary" : null);
+                    button.Content = label;
+                    AutomationProperties.SetItemStatus(button, selected ? "正在查看，已保存" : "已保存");
                     button.Padding = new Thickness(0, 2, 0, 2);
                     button.Margin = new Thickness(1);
                     grid.Children.Add(button);
                 }
-                else grid.Children.Add(new Border {
-                    Background = AppearancePalette.Brush("FieldSurface"), CornerRadius = new CornerRadius(4), Margin = new Thickness(1),
-                    Child = new TextBlock { Text = number, TextAlignment = TextAlignment.Center, Margin = new Thickness(0, 3, 0, 3) }
-                });
+                else
+                {
+                    var cell = new Border {
+                        Background = AppearancePalette.Brush(selected ? "Accent" : "Surface"),
+                        CornerRadius = new CornerRadius(4), Margin = new Thickness(1), Child = label
+                    };
+                    AutomationProperties.SetName(cell, key);
+                    if (selected) AutomationProperties.SetItemStatus(cell, "正在编辑，尚未保存");
+                    grid.Children.Add(cell);
+                }
             }
             return grid;
         }

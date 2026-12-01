@@ -494,9 +494,12 @@ namespace WorkDesk
             foreach (var summary in state.Summaries.Where(s => s.Weekly == summaryWeekly).OrderByDescending(s => s.Period))
             {
                 DateTime date = DateTime.ParseExact(summary.Period, "yyyy-MM-dd", CultureInfo.InvariantCulture);
-                var button = Ui.Button(summary.Period, delegate { OpenSummary(date, summaryWeekly); }, date == summaryDate ? "Quiet" : null);
+                bool selected = date == summaryDate;
+                var button = Ui.Button(summary.Period, delegate { OpenSummary(date, summaryWeekly); }, selected ? "Primary" : null);
+                button.Padding = new Thickness(13, 8, 13, 8);
                 button.Margin = new Thickness(0, 0, 4, 6);
                 button.HorizontalContentAlignment = HorizontalAlignment.Left;
+                if (selected) AutomationProperties.SetItemStatus(button, "正在查看");
                 string preview = SummaryImage.Reference.Replace(summary.Text, "[截图]");
                 button.ToolTip = preview.Length <= 180 ? preview : preview.Substring(0, 180) + "…";
                 historyRows.Children.Add(button);
