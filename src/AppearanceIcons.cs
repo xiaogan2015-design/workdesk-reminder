@@ -26,8 +26,9 @@ namespace WorkDesk
                 return new TextBlock { Text = Original[index], FontFamily = new FontFamily("Segoe MDL2 Assets"), VerticalAlignment = VerticalAlignment.Center };
 
             var glyph = new Path {
-                Data = Geometry.Parse(Navigation[index]), Stretch = Stretch.Uniform, Width = 17, Height = 17,
-                StrokeThickness = style == WorkspaceStyle.Lines ? 1.25 : style == WorkspaceStyle.Cards ? 2 : 1.6,
+                Data = Geometry.Parse(Navigation[index]), Stretch = Stretch.Uniform,
+                Width = style == WorkspaceStyle.Lines ? 21 : 17, Height = style == WorkspaceStyle.Lines ? 21 : 17,
+                StrokeThickness = style == WorkspaceStyle.Cards || style == WorkspaceStyle.Lines ? 2 : 1.6,
                 StrokeLineJoin = style == WorkspaceStyle.Compact ? PenLineJoin.Miter : PenLineJoin.Round,
                 VerticalAlignment = VerticalAlignment.Center
             };
@@ -45,7 +46,7 @@ namespace WorkDesk
                 if (original != null) return original;
             }
 
-            bool strong = settings.Layout == WorkspaceStyle.Original || settings.Layout == WorkspaceStyle.Cards;
+            bool strong = settings.Layout == WorkspaceStyle.Original || settings.Layout == WorkspaceStyle.Cards || settings.Layout == WorkspaceStyle.Lines;
             var background = IconColor(strong ? "Accent" : "AccentSoft");
             var ink = strong ? Drawing.Color.White : IconColor("AccentInk");
             using (var bitmap = new Drawing.Bitmap(size, size))

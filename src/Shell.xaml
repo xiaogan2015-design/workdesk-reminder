@@ -16,7 +16,7 @@
                            Source="{Binding Icon, RelativeSource={RelativeSource AncestorType={x:Type Window}}}" />
                     <StackPanel x:Name="BrandWordmark" Margin="10,0,0,0" VerticalAlignment="Center">
                         <TextBlock Text="待办笔记" FontWeight="Bold" FontSize="{DynamicResource SectionSize}" Foreground="{DynamicResource NavStrong}" />
-                        <TextBlock Text="WORKDESK" FontSize="9" FontWeight="SemiBold" Foreground="{DynamicResource NavInk}" />
+                        <TextBlock x:Name="BrandCaption" Text="WORKDESK" FontSize="9" FontWeight="SemiBold" Foreground="{DynamicResource NavInk}" />
                     </StackPanel>
                 </StackPanel>
             <WrapPanel x:Name="NavigationItems" Orientation="Vertical">
@@ -66,7 +66,11 @@
                             <DockPanel>
                                 <TextBlock DockPanel.Dock="Right" Text="→" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" Margin="5,0,0,0" />
                                 <Border DockPanel.Dock="Left" Background="{DynamicResource AccentSoft}" CornerRadius="8" Width="34" Height="34" Margin="0,0,8,0">
-                                    <TextBlock Text="&#xE8FD;" FontFamily="Segoe MDL2 Assets" Foreground="{DynamicResource AccentInk}" VerticalAlignment="Center" HorizontalAlignment="Center" FontSize="17" />
+                                    <Grid>
+                                        <TextBlock Text="&#xE8FD;" FontFamily="Segoe MDL2 Assets" Foreground="{DynamicResource AccentInk}" VerticalAlignment="Center" HorizontalAlignment="Center" FontSize="17" />
+                                        <Path Width="24" Height="24" Stretch="Uniform" Stroke="{DynamicResource Accent}" StrokeThickness="1.7" StrokeLineJoin="Round"
+                                              Data="M 8,4 L 4,4 4,20 18,20 18,4 14,4 M 8,3 L 10,3 10,2 12,2 12,3 14,3 14,6 8,6 Z M 7,12 L 10,15 15,10" />
+                                    </Grid>
                                 </Border>
                                 <StackPanel><TextBlock Text="待处理" Style="{StaticResource Hint}"/><TextBlock x:Name="PendingCount" FontSize="{DynamicResource NumberSize}" FontWeight="Bold" /></StackPanel>
                             </DockPanel>
@@ -75,7 +79,11 @@
                             <DockPanel>
                                 <TextBlock DockPanel.Dock="Right" Text="→" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" Margin="5,0,0,0" />
                                 <Border DockPanel.Dock="Left" Background="#FCF0E4" CornerRadius="8" Width="34" Height="34" Margin="0,0,8,0">
-                                    <TextBlock Text="&#xE823;" FontFamily="Segoe MDL2 Assets" Foreground="#9C4D11" VerticalAlignment="Center" HorizontalAlignment="Center" FontSize="17" />
+                                    <Grid>
+                                        <TextBlock Text="&#xE823;" FontFamily="Segoe MDL2 Assets" Foreground="#9C4D11" VerticalAlignment="Center" HorizontalAlignment="Center" FontSize="17" />
+                                        <Path Width="26" Height="26" Stretch="Uniform" Stroke="#A12449" StrokeThickness="1.7" StrokeEndLineCap="Round"
+                                              Data="M 20,11 A 9,9 0 1 1 2,11 A 9,9 0 1 1 20,11 M 11,6 L 11,12 M 11,14 L 11,16" />
+                                    </Grid>
                                 </Border>
                                 <StackPanel><TextBlock Text="已逾期" Style="{StaticResource Hint}"/><TextBlock x:Name="OverdueCount" FontSize="{DynamicResource NumberSize}" FontWeight="Bold" /></StackPanel>
                             </DockPanel>
@@ -84,7 +92,11 @@
                             <DockPanel>
                                 <TextBlock DockPanel.Dock="Right" Text="→" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" Margin="5,0,0,0" />
                                 <Border DockPanel.Dock="Left" Background="#E4F6EF" CornerRadius="8" Width="34" Height="34" Margin="0,0,8,0">
-                                    <TextBlock Text="&#xE73E;" FontFamily="Segoe MDL2 Assets" Foreground="#13745A" VerticalAlignment="Center" HorizontalAlignment="Center" FontSize="17" />
+                                    <Grid>
+                                        <TextBlock Text="&#xE73E;" FontFamily="Segoe MDL2 Assets" Foreground="#13745A" VerticalAlignment="Center" HorizontalAlignment="Center" FontSize="17" />
+                                        <Path Width="26" Height="26" Stretch="Uniform" Stroke="{DynamicResource Accent}" StrokeThickness="1.7" StrokeLineJoin="Round"
+                                              Data="M 17,4 A 9,9 0 1 0 20,9 M 7,10 L 11,14 20,4" />
+                                    </Grid>
                                 </Border>
                                 <StackPanel><TextBlock Text="今日完成" Style="{StaticResource Hint}"/><TextBlock x:Name="CompletedCount" FontSize="{DynamicResource NumberSize}" FontWeight="Bold" /></StackPanel>
                             </DockPanel>
@@ -108,7 +120,7 @@
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                     <TextBlock x:Name="TaskListTitle" Text="事项清单" Style="{StaticResource SectionTitle}" VerticalAlignment="Center" />
                                     <WrapPanel x:Name="TaskTools" Grid.Column="1" HorizontalAlignment="Right">
-                                        <Border x:Name="TaskSearchBox" Width="164" MinHeight="35" Margin="0,0,6,0"
+                                        <Border x:Name="TaskSearchBox" Width="188" MinHeight="36" Margin="0,0,8,0"
                                                 BorderThickness="1" CornerRadius="8" Background="{DynamicResource FieldSurface}">
                                             <Border.Style>
                                                 <Style TargetType="Border">
@@ -121,16 +133,22 @@
                                                 </Style>
                                             </Border.Style>
                                             <DockPanel>
-                                                <Button x:Name="SearchTasks" DockPanel.Dock="Left" Padding="8,5" BorderThickness="0" Background="Transparent"
+                                                <Button x:Name="SearchTasks" DockPanel.Dock="Left" Padding="11,0,8,0" BorderThickness="0" Background="Transparent"
                                                         ToolTip="搜索事项（Ctrl+F）" AutomationProperties.Name="打开事项搜索">
-                                                    <Path Width="14" Height="14" Data="M 12,7 A 5,5 0 1 1 2,7 A 5,5 0 1 1 12,7 M 11,11 L 16,16"
-                                                          Stretch="Uniform" Stroke="{DynamicResource Muted}" StrokeThickness="1.5" />
+                                                    <Path Width="16" Height="16" Data="M 12,7 A 5,5 0 1 1 2,7 A 5,5 0 1 1 12,7 M 11,11 L 16,16"
+                                                          Stretch="Uniform" Stroke="{DynamicResource Ink}" StrokeThickness="1.5" StrokeEndLineCap="Round" />
                                                 </Button>
                                                 <Grid>
                                                     <TextBox x:Name="TaskSearchInput" Background="Transparent" BorderThickness="0" MinHeight="0"
-                                                             Padding="0,6,6,6" VerticalContentAlignment="Center" MaxLength="240"
-                                                             AutomationProperties.Name="工作台搜索事项" />
-                                                    <TextBlock Text="搜索事项" Foreground="{DynamicResource Muted}" IsHitTestVisible="False"
+                                                             Padding="0,0,9,0" VerticalContentAlignment="Center" MaxLength="240"
+                                                             AutomationProperties.Name="工作台搜索事项">
+                                                        <TextBox.Template>
+                                                            <ControlTemplate TargetType="TextBox">
+                                                                <ScrollViewer x:Name="PART_ContentHost" Background="Transparent" Focusable="False" />
+                                                            </ControlTemplate>
+                                                        </TextBox.Template>
+                                                    </TextBox>
+                                                    <TextBlock Text="搜索事项" Foreground="{DynamicResource Ink}" IsHitTestVisible="False"
                                                                VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,6,0">
                                                         <TextBlock.Style>
                                                             <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
@@ -146,18 +164,18 @@
                                                 </Grid>
                                             </DockPanel>
                                         </Border>
-                                        <Button x:Name="CopyPlan" Padding="9,5" Margin="0,0,6,0" ToolTip="复制全部事项（含已归档）为 Markdown"
+                                        <Button x:Name="CopyPlan" Style="{StaticResource TaskToolButton}" Margin="0,0,8,0" ToolTip="复制全部事项（含已归档）为 Markdown"
                                                 AutomationProperties.Name="复制清单">
                                             <StackPanel Orientation="Horizontal">
-                                                <Path Width="13" Height="13" Margin="0,0,5,0" Stretch="Uniform" Stroke="{DynamicResource Muted}"
-                                                      StrokeThickness="1.4" Data="M 6,5 L 15,5 15,16 6,16 Z M 4,12 L 2,12 2,2 11,2 11,4" />
+                                                <Path Width="16" Height="16" Margin="0,0,8,0" Stretch="Uniform" Stroke="{DynamicResource Ink}"
+                                                      StrokeThickness="1.4" StrokeLineJoin="Round" Data="M 6,5 L 15,5 15,16 6,16 Z M 4,12 L 2,12 2,2 11,2 11,4" />
                                                 <TextBlock Text="复制清单" />
                                             </StackPanel>
                                         </Button>
-                                        <Button x:Name="ExportPlan" Padding="9,5" ToolTip="将全部事项导出为 Markdown 文件"
+                                        <Button x:Name="ExportPlan" Style="{StaticResource TaskToolButton}" ToolTip="将全部事项导出为 Markdown 文件"
                                                 AutomationProperties.Name="导出清单">
                                             <StackPanel Orientation="Horizontal">
-                                                <Path Width="13" Height="13" Margin="0,0,5,0" Stretch="Uniform" Stroke="{DynamicResource Muted}"
+                                                <Path Width="16" Height="16" Margin="0,0,8,0" Stretch="Uniform" Stroke="{DynamicResource Ink}"
                                                       StrokeThickness="1.4" Data="M 8,12 L 8,2 M 4,6 L 8,2 12,6 M 2,10 L 2,16 14,16 14,10" />
                                                 <TextBlock Text="导出清单" />
                                             </StackPanel>
@@ -174,15 +192,27 @@
                         <StackPanel x:Name="RightColumn" Grid.Column="2">
                             <Border x:Name="FocusCard" Style="{StaticResource Card}" Margin="0,0,0,10" Padding="15">
                                 <StackPanel>
-                                    <TextBlock x:Name="FocusTitle" Style="{StaticResource SectionTitle}" Text="今日重点" />
+                                    <StackPanel Orientation="Horizontal">
+                                        <Path x:Name="FocusGlyph" Visibility="Collapsed" Width="24" Height="24" Margin="0,0,9,0" Stretch="Uniform"
+                                              Stroke="{DynamicResource Accent}" StrokeThickness="1.8" StrokeLineJoin="Round"
+                                              Data="M 16,4 A 9,9 0 1 0 20,9 M 13,8 A 5,5 0 1 0 16,11 M 11,12 L 20,3 M 16,3 L 16,7 20,7" />
+                                        <TextBlock x:Name="FocusTitle" Style="{StaticResource SectionTitle}" Text="今日重点" />
+                                    </StackPanel>
                                     <StackPanel x:Name="FocusPreview" Margin="0,5,0,9" />
+                                    <Border x:Name="FocusRule" Visibility="Collapsed" Height="1" Background="{DynamicResource Line}" Margin="0,4,0,14" />
                                     <Button x:Name="OpenFocus" Style="{StaticResource Quiet}" HorizontalAlignment="Left" Content="规划今日重点  →" />
                                 </StackPanel>
                             </Border>
                             <Border x:Name="TodaySummaryCard" Style="{StaticResource Card}" Background="{DynamicResource AccentSoft}" Padding="15">
                                 <StackPanel>
-                                    <TextBlock Text="工作总结" FontSize="{DynamicResource SectionSize}" FontWeight="Bold" />
+                                    <StackPanel Orientation="Horizontal">
+                                        <Path x:Name="SummaryGlyph" Visibility="Collapsed" Width="24" Height="24" Margin="0,0,9,0" Stretch="Uniform"
+                                              Stroke="{DynamicResource Accent}" StrokeThickness="1.7" StrokeLineJoin="Round"
+                                              Data="M 8,4 L 4,4 4,20 18,20 18,4 14,4 M 8,3 L 10,3 10,2 12,2 12,3 14,3 14,6 8,6 Z M 7,10 L 15,10 M 7,14 L 13,14" />
+                                        <TextBlock x:Name="SummaryTitle" Text="工作总结" FontSize="{DynamicResource SectionSize}" FontWeight="Bold" />
+                                    </StackPanel>
                                     <TextBlock x:Name="SummaryStatus" Style="{StaticResource Hint}" Margin="0,5,0,10" />
+                                    <Border x:Name="SummaryRule" Visibility="Collapsed" Height="1" Background="{DynamicResource Line}" Margin="0,4,0,14" />
                                     <Button x:Name="TodaySummary" Style="{StaticResource Quiet}" Background="White" HorizontalAlignment="Left" Content="写今日日报  →" />
                                 </StackPanel>
                             </Border>

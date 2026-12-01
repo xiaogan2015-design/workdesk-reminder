@@ -56,17 +56,19 @@ namespace WorkDesk
         private void RefreshFocusPreview(DateTime day)
         {
             var items = state.FocusItems(day);
-            Element<TextBlock>("FocusTitle").Text = "今日重点 · " + items.Length + "/" + WorkState.FocusLimit;
+            bool lines = state.Appearance.Layout == WorkspaceStyle.Lines;
+            Element<TextBlock>("FocusTitle").Text = lines ? "今日重点" : "今日重点 · " + items.Length + "/" + WorkState.FocusLimit;
             var preview = Element<StackPanel>("FocusPreview");
             preview.Children.Clear();
             if (items.Length == 0) preview.Children.Add(Ui.Text("还没有选择今天的重点。", "Hint"));
             foreach (var item in items)
             {
                 var label = Ui.Text((item.CompletedUtc.HasValue ? "✓  " : "•  ") + item.Title, "Hint");
+                if (lines) label.SetResourceReference(TextBlock.FontSizeProperty, "LargeBodySize");
                 label.TextWrapping = TextWrapping.NoWrap;
                 label.TextTrimming = TextTrimming.CharacterEllipsis;
                 label.ToolTip = item.Title;
-                label.Margin = new Thickness(0, 0, 0, 4);
+                label.Margin = new Thickness(0, 0, 0, lines ? 7 : 4);
                 preview.Children.Add(label);
             }
         }
