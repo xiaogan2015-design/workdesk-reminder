@@ -53,6 +53,13 @@
         <Setter Property="Padding" Value="14,10" />
         <Setter Property="HorizontalContentAlignment" Value="Stretch" />
     </Style>
+    <Style x:Key="TaskToolButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+        <Setter Property="MinHeight" Value="36" />
+        <Setter Property="Padding" Value="12,6" />
+        <Setter Property="FontWeight" Value="Normal" />
+        <Setter Property="Background" Value="{DynamicResource FieldSurface}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource FieldLine}" />
+    </Style>
     <Style x:Key="Primary" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
         <Setter Property="Background" Value="{DynamicResource Accent}" />
         <Setter Property="Foreground" Value="White" />

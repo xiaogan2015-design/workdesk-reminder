@@ -26,7 +26,7 @@ namespace WorkDesk
             new Palette("#F5F5FB", "#6040CB", "#EDE8FD", "#241B3D", "#F1ECFA", "#39236F", "#6041BD"),
             new Palette("#F3F7FC", "#2657BB", "#E7F0FC", "#152840", "#EAF1FB", "#1E4375", "#2B65A8"),
             new Palette("#F3F8F6", "#0B746F", "#E1F5F0", "#112F32", "#E8F4F0", "#175150", "#237D79"),
-            new Palette("#FAFCFC", "#34586C", "#DFEBF1", "#243D4B", "#ECF3F6", "#294653", "#3E6377"),
+            new Palette("#F4F9FB", "#34586C", "#DFEDF4", "#243D4B", "#E7F2F6", "#294653", "#3E6377"),
             new Palette("#FAF8F5", "#986047", "#F1E4D7", "#49372D", "#F2EDE4", "#614633", "#895B43"),
             new Palette("#FAFCFE", "#2E66A2", "#E5F1FC", "#1C334D", "#EAF4FC", "#234D79", "#376EA6")
         };
@@ -64,7 +64,7 @@ namespace WorkDesk
             Put(resources, "HeaderHint", original ? palette.Soft : Mix(ink, Colors.White, .24));
             Put(resources, "HeaderButtonInk", purple ? ColorOf("#3E257D") : palette.Accent);
             resources["NavSurface"] = !original && choice == ThemeColor.SoftMist && layout != WorkspaceStyle.TopNav
-                ? Gradient(palette.LightRail, ColorOf("#F0F5EE"), new Point(0, 1))
+                ? Gradient(palette.LightRail, ColorOf("#EDF6F5"), new Point(0, 1))
                 : (Brush)Paint(original ? palette.DarkRail : palette.LightRail);
             resources["HeaderSurface"] = original
                 ? Gradient(palette.HeroStart, palette.HeroEnd, new Point(1, .9))

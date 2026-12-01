@@ -135,13 +135,15 @@ namespace WorkDesk
                     var choice = (TaskFilter)i;
                     var button = Ui.Button(labels[i], delegate { SelectTaskFilter(choice, false); });
                     button.Margin = new Thickness(0, 0, 6, 4);
-                    button.Padding = new Thickness(10, 5, 10, 5);
                     filters.Children.Add(button);
                 }
             }
             for (int i = 0; i < labels.Length; i++)
             {
                 var button = (Button)filters.Children[i];
+                bool lines = state.Appearance.Layout == WorkspaceStyle.Lines;
+                button.Padding = lines ? new Thickness(15, 7, 15, 7) : new Thickness(10, 5, 10, 5);
+                button.SetResourceReference(FontSizeProperty, lines ? "BodySize" : "SmallSize");
                 button.Style = i == (int)filter ? Ui.Style("Quiet") : (Style)TryFindResource(typeof(Button));
                 AutomationProperties.SetItemStatus(button, i == (int)filter ? "已选中" : "未选中");
             }
@@ -185,12 +187,13 @@ namespace WorkDesk
             var row = new DockPanel { LastChildFill = true };
             bool archived = item.ArchivedUtc.HasValue;
             var style = state.Appearance.Layout;
-            var table = dashboard && style == WorkspaceStyle.Compact ? TaskTableGrid() : null;
+            bool outlineRow = dashboard && style == WorkspaceStyle.Lines;
+            var table = outlineRow || dashboard && style == WorkspaceStyle.Compact ? TaskTableGrid() : null;
             if (!archived)
             {
                 var check = new CheckBox {
                     IsChecked = item.CompletedUtc.HasValue, Style = Ui.Style("TaskCompletion"),
-                    VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0)
+                    VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, table == null ? 6 : 0, 0)
                 };
                 AutomationProperties.SetName(check, (item.CompletedUtc.HasValue ? "恢复待办：" : "标记完成：") + item.Title);
                 check.Checked += delegate { ToggleCompletion(item.Id, true); };
@@ -202,6 +205,11 @@ namespace WorkDesk
             var action = archived ? Ui.Button("恢复", delegate { RestoreTask(item.Id); }) : Ui.Button("编辑", delegate { EditTask(item.Id); });
             action.Margin = new Thickness(8, 0, 0, 0);
             action.VerticalAlignment = VerticalAlignment.Center;
+            if (outlineRow)
+            {
+                action.MinWidth = 64;
+                action.SetResourceReference(FontSizeProperty, "BodySize");
+            }
             AutomationProperties.SetName(action, (archived ? "恢复归档事项：" : "编辑事项：") + item.Title);
             FrameworkElement trailing = action;
             if (actions != null)
@@ -216,7 +224,7 @@ namespace WorkDesk
             }
             else
             {
-                trailing.HorizontalAlignment = HorizontalAlignment.Left;
+                trailing.HorizontalAlignment = outlineRow ? HorizontalAlignment.Right : HorizontalAlignment.Left;
                 trailing.Margin = new Thickness(0);
                 AddTaskCell(table, trailing, 4);
             }
@@ -230,6 +238,7 @@ namespace WorkDesk
                 title.ToolTip = item.Title;
             }
             title.FontWeight = FontWeights.SemiBold;
+            if (outlineRow) title.SetResourceReference(TextBlock.FontSizeProperty, "LargeBodySize");
             details.Children.Add(title);
             var metadata = new WrapPanel { Margin = new Thickness(0, 4, 0, 0) };
             var status = new TextBlock { Text = tone.Label, Foreground = tone.Text, FontWeight = FontWeights.SemiBold };
@@ -241,6 +250,13 @@ namespace WorkDesk
             };
             var timing = Ui.Text(TaskCaption(item), "Hint");
             timing.VerticalAlignment = VerticalAlignment.Center;
+            if (outlineRow)
+            {
+                badge.CornerRadius = new CornerRadius(12);
+                badge.Padding = new Thickness(9, 3, 9, 3);
+                status.SetResourceReference(TextBlock.FontSizeProperty, "BodySize");
+                timing.SetResourceReference(TextBlock.FontSizeProperty, "BodySize");
+            }
             if (table == null)
             {
                 metadata.Children.Add(badge);
@@ -268,8 +284,8 @@ namespace WorkDesk
                 notes.Margin = new Thickness(0, 3, 0, 0);
                 details.Children.Add(notes);
             }
-            bool flat = style == WorkspaceStyle.Lines || table != null;
-            bool outlined = dashboard && style == WorkspaceStyle.Cards;
+            bool outlined = outlineRow || dashboard && style == WorkspaceStyle.Cards;
+            bool flat = !outlined && (style == WorkspaceStyle.Lines || table != null);
             var card = flat ? new Border {
                 BorderThickness = new Thickness(0, 0, 0, 1),
                 Padding = table == null ? new Thickness(10, 9, 10, 9) : new Thickness(8, 5, 8, 5)

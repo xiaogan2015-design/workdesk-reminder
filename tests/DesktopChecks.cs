@@ -214,6 +214,61 @@ namespace WorkDesk
             Check(Grid.GetRow(reopened.Element<Border>("Sidebar")) == 0 && reopened.State.Appearance.Palette == ThemeColor.SkyBlue,
                 "A fresh window starts with the saved layout and palette.");
             reopened.Close();
+            CheckOutlineWorkbench(store);
+        }
+
+        private static void CheckOutlineWorkbench(StateStore store)
+        {
+            var state = new WorkState { Appearance = new AppearanceSettings { Palette = ThemeColor.SoftMist, Layout = WorkspaceStyle.Lines } };
+            state.Tasks.Add(new WorkItem { Title = "核对交付清单", DueUtc = DateTime.UtcNow.AddHours(-1) });
+            var window = new MainWindow(store, state) { Width = 1180 };
+            window.Show();
+            window.UpdateLayout();
+            var header = window.Element<Border>("HeroCard");
+            Check(header.IsVisible && window.Element<TextBlock>("HeroTitle").Text == "工作台" &&
+                header.IsAncestorOf(window.Element<Button>("NewTask")) && !window.Element<DockPanel>("PageHeader").IsVisible,
+                "The outline workbench has one title band with its new-task action.");
+            var row = (Border)window.Element<StackPanel>("TaskRows").Children[0];
+            var cells = (Grid)row.Child;
+            var check = Descendants<CheckBox>(cells).Single();
+            Check(row.BorderThickness == new Thickness(1) && cells.ColumnDefinitions[0].ActualWidth >= check.DesiredSize.Width &&
+                cells.Children.Cast<UIElement>().Select(Grid.GetColumn).OrderBy(i => i).SequenceEqual(new[] { 0, 1, 2, 3, 4 }),
+                "The outlined row fits its checkbox and aligns title, status, deadline and edit in five columns.");
+            var search = window.Element<Border>("TaskSearchBox");
+            var copy = window.Element<Button>("CopyPlan");
+            var export = window.Element<Button>("ExportPlan");
+            var tools = window.Element<WrapPanel>("TaskTools");
+            var title = window.Element<TextBlock>("TaskListTitle");
+            Check(Grid.GetRow(tools) == 0 && search.TranslatePoint(new Point(), title).X >= title.ActualWidth &&
+                search.ActualWidth > copy.ActualWidth && search.ActualHeight == copy.ActualHeight && copy.ActualHeight == export.ActualHeight &&
+                search.TranslatePoint(new Point(search.ActualWidth, 0), copy).X < 0 &&
+                copy.TranslatePoint(new Point(copy.ActualWidth, 0), export).X < 0,
+                "The wider search field and two equal-height actions fit beside the title with visible gaps.");
+            var input = window.Element<TextBox>("TaskSearchInput");
+            var hint = Descendants<TextBlock>(search).Single(t => t.Text == "搜索事项");
+            Check(hint.IsVisible, "The empty search field has a visible hint.");
+            input.Focus();
+            input.Text = "交付";
+            Check(!hint.IsVisible && search.BorderBrush == AppearancePalette.Brush("FocusLine"),
+                "Focus outlines the whole field and typing removes its hint.");
+            string submitted = null;
+            window.Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(delegate {
+                var dialog = Application.Current.Windows.OfType<TaskSearchDialog>().Single();
+                try { submitted = Find<TextBox>(dialog, "事项搜索关键词").Text; }
+                finally { dialog.Close(); }
+            }));
+            input.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(input), 0, Key.Enter) {
+                RoutedEvent = Keyboard.KeyDownEvent
+            });
+            Check(submitted == "交付", "Enter opens the results for the typed keyword.");
+            input.Clear();
+            Check(hint.IsVisible, "Clearing a query restores the hint.");
+            window.Width = window.MinWidth;
+            window.UpdateLayout();
+            Check(Grid.GetRow(window.Element<StackPanel>("RightColumn")) == 1 &&
+                export.TranslatePoint(new Point(export.ActualWidth, 0), window.Element<Grid>("TaskToolbar")).X <=
+                window.Element<Grid>("TaskToolbar").ActualWidth + 1, "Narrow windows keep the export action inside the task card.");
+            window.Close();
         }
 
         private static void CheckTaskSearch(StateStore store)
