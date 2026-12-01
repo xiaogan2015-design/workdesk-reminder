@@ -168,8 +168,6 @@ namespace WorkDesk
                         bool top = layout == (int)WorkspaceStyle.TopNav;
                         bool compact = layout == (int)WorkspaceStyle.Compact;
                         var saved = store.Load().Appearance;
-                        Check(((SolidColorBrush)((Grid)window.Content).Background).Color == Colors.White,
-                            "The page canvas stays white for every palette and layout.");
                         Check((int)saved.Palette == palette && (int)saved.Layout == layout && saved.EditorSize == 26 &&
                             AppearancePalette.Brush("Accent").Color == (Color)ColorConverter.ConvertFromString(colors[palette]) &&
                             Grid.GetRow(sidebar) == (top ? 0 : 1) && (heading.Visibility == Visibility.Visible) == compact,
@@ -201,9 +199,10 @@ namespace WorkDesk
                 Check(ReferenceEquals(window.Element<Button>("HelpButton").Parent, window.Element<DockPanel>("TopNavActions")) &&
                     window.Element<UniformGrid>("MetricDividers").Visibility == Visibility.Visible,
                     "The top bar contains Help and the shared metrics band has column dividers.");
-                Check(AppearancePalette.Brush("Surface").Color == Color.FromRgb(252, 252, 252) &&
+                Check(AppearancePalette.Brush("Canvas").Color == Color.FromRgb(242, 243, 244) &&
+                    AppearancePalette.Brush("Surface").Color == Color.FromRgb(252, 252, 252) &&
                     ((SolidColorBrush)window.Element<Border>("MetricsBand").Background).Color == Color.FromRgb(226, 229, 231),
-                    "The neutral gray workbench matches the selected surface and metrics colors.");
+                    "The neutral gray workbench matches the selected canvas, surface, and metrics colors.");
                 Check((SolidColorBrush)window.Element<Button>("DeskNav").Foreground == AppearancePalette.Brush("NavStrong") &&
                     AppearancePalette.Brush("NavStrong").Color != Colors.White, "The active item on light navigation uses dark text.");
                 Click(window.Element<Button>("PlanningNav"));
