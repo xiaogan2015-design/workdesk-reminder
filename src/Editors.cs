@@ -27,6 +27,7 @@ namespace WorkDesk
             resources["EditorFont"] = Face(appearance.EditorFont, fonts);
             double size = appearance.InterfaceSize;
             resources["BodySize"] = size;
+            resources["LargeBodySize"] = size + 2;
             resources["SmallSize"] = size - 1;
             resources["CaptionSize"] = size - 2;
             resources["SectionSize"] = size + 5;
