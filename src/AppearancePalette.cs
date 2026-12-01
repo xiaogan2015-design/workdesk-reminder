@@ -27,7 +27,7 @@ namespace WorkDesk
             new Palette("#F3F7FC", "#2657BB", "#E7F0FC", "#152840", "#EAF1FB", "#1E4375", "#2B65A8"),
             new Palette("#F3F8F6", "#0B746F", "#E1F5F0", "#112F32", "#E8F4F0", "#175150", "#237D79"),
             new Palette("#FAFCFC", "#34586C", "#DFEBF1", "#243D4B", "#ECF3F6", "#294653", "#3E6377"),
-            new Palette("#FAF8F3", "#875239", "#F1E4D7", "#49372D", "#F2EDE4", "#614633", "#895B43"),
+            new Palette("#FAF8F5", "#986047", "#F1E4D7", "#49372D", "#F2EDE4", "#614633", "#895B43"),
             new Palette("#FAFCFE", "#2E66A2", "#E5F1FC", "#1C334D", "#EAF4FC", "#234D79", "#376EA6")
         };
 
@@ -36,7 +36,8 @@ namespace WorkDesk
             var palette = Palettes[(int)choice];
             bool purple = choice == ThemeColor.ClassicPurple;
             bool original = layout == WorkspaceStyle.Original;
-            var ink = ColorOf(purple ? "#211A37" : choice == ThemeColor.WarmIvory ? "#322921" : "#24323D");
+            var ink = ColorOf(purple ? "#211A37" : choice == ThemeColor.WarmIvory ? "#30241E" :
+                choice == ThemeColor.SkyBlue ? "#18283E" : "#24323D");
             var line = purple ? ColorOf("#E8E4F1") : Mix(Colors.White, palette.Accent, 0.20);
             var active = original
                 ? (purple ? ColorOf("#493780") : Mix(palette.DarkRail, palette.Accent, 0.57))
@@ -48,6 +49,7 @@ namespace WorkDesk
             Put(resources, "Line", line);
             Put(resources, "Accent", palette.Accent);
             Put(resources, "AccentSoft", palette.Soft);
+            Put(resources, "PanelTint", Mix(Colors.White, palette.Soft, .66));
             Put(resources, "AccentInk", purple ? ColorOf("#492A9E") : Mix(palette.Accent, ink, .26));
             Put(resources, "FieldSurface", purple ? ColorOf("#FCFBFF") : Mix(Colors.White, palette.Soft, .25));
             Put(resources, "FieldLine", purple ? ColorOf("#DDD6EC") : Mix(Colors.White, palette.Accent, .30));
@@ -67,6 +69,7 @@ namespace WorkDesk
             resources["HeaderSurface"] = original
                 ? Gradient(palette.HeroStart, palette.HeroEnd, new Point(1, .9))
                 : (Brush)Paint(palette.Soft);
+            resources["MetricsSurface"] = Gradient(Mix(Colors.White, palette.Soft, .78), palette.Soft, new Point(1, .45));
         }
 
         internal static SolidColorBrush Brush(string key)
