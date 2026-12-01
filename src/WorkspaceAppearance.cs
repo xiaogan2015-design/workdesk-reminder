@@ -180,7 +180,7 @@ namespace WorkDesk
             foreach (string name in new[] { "FocusCard", "TodaySummaryCard", "ScheduleCard" })
             {
                 var card = Element<Border>(name);
-                bool tinted = top || cards && name != "ScheduleCard" || original && name == "TodaySummaryCard";
+                bool tinted = top || cards || name == "ScheduleCard" || original && name == "TodaySummaryCard";
                 card.SetResourceReference(Border.BackgroundProperty, tinted ? (original ? "AccentSoft" : "PanelTint") : "Surface");
                 card.BorderThickness = tinted || !hero ? new Thickness(0) : new Thickness(1);
                 card.CornerRadius = new CornerRadius(hero || top ? 14 : 0);

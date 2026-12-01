@@ -142,6 +142,7 @@ namespace WorkDesk
             var window = new MainWindow(store, store.Load()) { Width = 840 };
             var sidebar = window.Element<Border>("Sidebar");
             var card = window.Element<Border>("TaskCard");
+            var schedule = window.Element<Border>("ScheduleCard");
             var rows = window.Element<StackPanel>("TaskRows");
             var heading = window.Element<ContentControl>("TaskTableHeading");
             var create = window.Element<Button>("NewTask");
@@ -172,6 +173,9 @@ namespace WorkDesk
                         Check(((SolidColorBrush)((Grid)window.Content).Background).Color ==
                             (Color)ColorConverter.ConvertFromString(canvases[palette]),
                             "The main window uses the expected canvas for each palette and layout.");
+                        Check(schedule.Background == AppearancePalette.Brush(layout == (int)WorkspaceStyle.Original ? "AccentSoft" : "PanelTint") &&
+                            schedule.BorderThickness == new Thickness(0),
+                            "The summary reminder card uses the theme tint in every palette and layout.");
                         Check((int)saved.Palette == palette && (int)saved.Layout == layout && saved.EditorSize == 26 &&
                             AppearancePalette.Brush("Accent").Color == (Color)ColorConverter.ConvertFromString(colors[palette]) &&
                             Grid.GetRow(sidebar) == (top ? 0 : 1) && (heading.Visibility == Visibility.Visible) == compact,
