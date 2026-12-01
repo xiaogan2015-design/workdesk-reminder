@@ -5,7 +5,6 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
-using System.Windows.Media;
 
 namespace WorkDesk
 {
@@ -26,7 +25,7 @@ namespace WorkDesk
             Title = "待办笔记 · WorkDesk";
             Ui.ApplyTypography(state.Appearance);
             SetResourceReference(FontFamilyProperty, "InterfaceFont");
-            Foreground = (Brush)FindResource("Ink");
+            SetResourceReference(ForegroundProperty, "Ink");
             Language = System.Windows.Markup.XmlLanguage.GetLanguage("zh-CN");
             UseLayoutRounding = true;
             Width = Math.Min(1100, SystemParameters.WorkArea.Width);
@@ -42,6 +41,8 @@ namespace WorkDesk
             Element<Button>("OverdueShortcut").Click += delegate { SelectTaskFilter(TaskFilter.Overdue, true); };
             Element<Button>("CompletedShortcut").Click += delegate { SelectTaskFilter(TaskFilter.Completed, true); };
             InitializePages();
+            ApplyWorkspaceAppearance();
+            SizeChanged += delegate { UpdateWorkspaceColumns(); };
             PreviewKeyDown += delegate(object sender, KeyEventArgs e) {
                 if (page == DeskPage.Summary && (e.Key == Key.F11 || (e.Key == Key.Escape && summaryFullScreen && !summaryPicker.IsDropDownOpen)))
                 {
@@ -173,16 +174,18 @@ namespace WorkDesk
                 rows.Children.Add(empty);
                 return;
             }
-            foreach (var item in items) rows.Children.Add(TaskRow(item, now));
+            foreach (var item in items) rows.Children.Add(TaskRow(item, now, null, true));
         }
 
-        private Border TaskRow(WorkItem item, DateTimeOffset now, StackPanel actions = null)
+        private Border TaskRow(WorkItem item, DateTimeOffset now, StackPanel actions = null, bool dashboard = false)
         {
             StatusTone tone = item.CompletedUtc.HasValue ? StatusTone.Completed :
                 item.IsOverdue(now.UtcDateTime) ? StatusTone.Overdue :
                 item.WithinReminderWindow(now.UtcDateTime) ? StatusTone.Upcoming : StatusTone.Pending;
             var row = new DockPanel { LastChildFill = true };
             bool archived = item.ArchivedUtc.HasValue;
+            var style = state.Appearance.Layout;
+            var table = dashboard && style == WorkspaceStyle.Compact ? TaskTableGrid() : null;
             if (!archived)
             {
                 var check = new CheckBox {
@@ -192,7 +195,8 @@ namespace WorkDesk
                 AutomationProperties.SetName(check, (item.CompletedUtc.HasValue ? "恢复待办：" : "标记完成：") + item.Title);
                 check.Checked += delegate { ToggleCompletion(item.Id, true); };
                 check.Unchecked += delegate { ToggleCompletion(item.Id, false); };
-                row.Children.Add(check);
+                if (table == null) row.Children.Add(check);
+                else AddTaskCell(table, check, 0);
             }
 
             var action = archived ? Ui.Button("恢复", delegate { RestoreTask(item.Id); }) : Ui.Button("编辑", delegate { EditTask(item.Id); });
@@ -205,8 +209,17 @@ namespace WorkDesk
                 actions.Children.Add(action);
                 trailing = actions;
             }
-            DockPanel.SetDock(trailing, Dock.Right);
-            row.Children.Add(trailing);
+            if (table == null)
+            {
+                DockPanel.SetDock(trailing, Dock.Right);
+                row.Children.Add(trailing);
+            }
+            else
+            {
+                trailing.HorizontalAlignment = HorizontalAlignment.Left;
+                trailing.Margin = new Thickness(0);
+                AddTaskCell(table, trailing, 4);
+            }
 
             var details = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
             var title = Ui.Text(item.Title);
@@ -221,13 +234,24 @@ namespace WorkDesk
             var metadata = new WrapPanel { Margin = new Thickness(0, 4, 0, 0) };
             var status = new TextBlock { Text = tone.Label, Foreground = tone.Text, FontWeight = FontWeights.SemiBold };
             status.SetResourceReference(TextBlock.FontSizeProperty, "CaptionSize");
-            metadata.Children.Add(new Border {
+            var badge = new Border {
                 Background = tone.Badge, CornerRadius = new CornerRadius(5), Padding = new Thickness(6, 2, 6, 2),
-                Margin = new Thickness(0, 0, 7, 0), Child = status
-            });
+                Margin = new Thickness(0, 0, 7, 0), Child = status, VerticalAlignment = VerticalAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Left
+            };
             var timing = Ui.Text(TaskCaption(item), "Hint");
             timing.VerticalAlignment = VerticalAlignment.Center;
-            metadata.Children.Add(timing);
+            if (table == null)
+            {
+                metadata.Children.Add(badge);
+                metadata.Children.Add(timing);
+                details.Children.Add(metadata);
+            }
+            else
+            {
+                AddTaskCell(table, badge, 2);
+                AddTaskCell(table, timing, 3);
+            }
             if (archived)
             {
                 var when = Ui.Text("归档于 " + item.ArchivedUtc.Value.ToLocalTime().ToString("yyyy-MM-dd HH:mm", Chinese), "Hint");
@@ -235,7 +259,6 @@ namespace WorkDesk
                 when.VerticalAlignment = VerticalAlignment.Center;
                 metadata.Children.Add(when);
             }
-            details.Children.Add(metadata);
             if (!String.IsNullOrWhiteSpace(item.Notes))
             {
                 var notes = Ui.Text(item.Notes.Replace('\n', ' ').Replace('\r', ' '), "Hint");
@@ -245,10 +268,24 @@ namespace WorkDesk
                 notes.Margin = new Thickness(0, 3, 0, 0);
                 details.Children.Add(notes);
             }
-            row.Children.Add(details);
-            var card = tone.Card(new Thickness(12, 10, 10, 10));
-            card.Margin = new Thickness(0, 0, 0, 8);
-            card.Child = row;
+            bool flat = style == WorkspaceStyle.Lines || table != null;
+            var card = flat ? new Border {
+                BorderThickness = new Thickness(0, 0, 0, 1),
+                Padding = table == null ? new Thickness(10, 9, 10, 9) : new Thickness(8, 5, 8, 5)
+            } : tone.Card(new Thickness(12, 10, 10, 10));
+            if (flat) card.SetResourceReference(Border.BorderBrushProperty, "Line");
+            else card.Margin = new Thickness(0, 0, 0, 8);
+            if (table == null)
+            {
+                row.Children.Add(details);
+                card.Child = row;
+            }
+            else
+            {
+                details.Margin = new Thickness(0, 0, 7, 0);
+                AddTaskCell(table, details, 1);
+                card.Child = table;
+            }
             AutomationProperties.SetItemStatus(card, tone.Label);
             return card;
         }

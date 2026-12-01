@@ -42,7 +42,7 @@ namespace WorkDesk
             Title = "搜索事项";
             SetResourceReference(FontFamilyProperty, "InterfaceFont");
             Foreground = owner.Foreground;
-            Background = Ui.Color("#F5F5FB");
+            SetResourceReference(BackgroundProperty, "Canvas");
             ShowInTaskbar = false;
             WindowStartupLocation = WindowStartupLocation.CenterOwner;
             Width = Math.Min(670, SystemParameters.WorkArea.Width);
@@ -113,8 +113,10 @@ namespace WorkDesk
             panel.Children.Add(footer);
 
             AutomationProperties.SetName(matches, "事项搜索结果");
-            matches.BorderBrush = Ui.Color("#E4DDF4");
-            matches.Background = Ui.Color("#FAF8FE");
+            matches.SetResourceReference(BorderBrushProperty, "FieldLine");
+            matches.SetResourceReference(BackgroundProperty, "FieldSurface");
+            matches.Resources[SystemColors.HighlightBrushKey] = AppearancePalette.Brush("AccentSoft");
+            matches.Resources[SystemColors.HighlightTextBrushKey] = AppearancePalette.Brush("Ink");
             matches.SetResourceReference(FontSizeProperty, "BodySize");
             ScrollViewer.SetHorizontalScrollBarVisibility(matches, ScrollBarVisibility.Disabled);
             VirtualizingPanel.SetVirtualizationMode(matches, VirtualizationMode.Recycling);

@@ -111,6 +111,8 @@ internal static class StateChecks
             var loaded = new StateStore(folder).Load();
             Check(loaded.Appearance.InterfaceSize == 14 && loaded.Appearance.EditorSize == 14 && loaded.Appearance.InterfaceFont == null,
                 "Legacy settings without typography use the existing defaults.");
+            Check(loaded.Appearance.Palette == ThemeColor.ClassicPurple && loaded.Appearance.Layout == WorkspaceStyle.Original,
+                "A legacy state uses the original appearance.");
             Check(loaded.Archiving.CompletedDays == 0 && loaded.Archiving.OverdueDays == 0 && loaded.Tasks.All(t => !t.ArchivedUtc.HasValue),
                 "Legacy files keep both archive rules disabled and their tasks active.");
             Check(loaded.Tasks.Any(t => t.Title == upcoming.Title) && !loaded.CollectReminders(now).Daily, "Round-trip Chinese text and reminder deduplication");
@@ -125,7 +127,8 @@ internal static class StateChecks
             recovery.Save(state);
             Check(!recovery.Recovered && new StateStore(folder).Load().Summaries.Count == 2, "Restore primary without replacing last valid backup");
             Directory.CreateDirectory(Path.GetDirectoryName(backup.FilePath));
-            state.Appearance = new AppearanceSettings { InterfaceFont = "Segoe UI", InterfaceSize = 17, EditorFont = "Consolas", EditorSize = 26 };
+            state.Appearance = new AppearanceSettings { InterfaceFont = "Segoe UI", InterfaceSize = 17, EditorFont = "Consolas", EditorSize = 26,
+                Palette = ThemeColor.WarmIvory, Layout = WorkspaceStyle.TopNav };
             store.BackUp(backup.FilePath, state);
             var backupState = backup.Load();
             Check(backupState.Tasks.Count == state.Tasks.Count && backupState.Summaries.Count == 2 && backupState.Settings.WeeklyEnabled,
@@ -133,6 +136,12 @@ internal static class StateChecks
             Check(backupState.Appearance.InterfaceFont == "Segoe UI" && backupState.Appearance.InterfaceSize == 17 &&
                 backupState.Appearance.EditorFont == "Consolas" && backupState.Appearance.EditorSize == 26,
                 "Complete backups preserve the two font configurations.");
+            Check(backupState.Appearance.Palette == ThemeColor.WarmIvory && backupState.Appearance.Layout == WorkspaceStyle.TopNav,
+                "Complete backups preserve the two independent appearance settings.");
+            var unknown = new AppearanceSettings { Palette = (ThemeColor)100, Layout = (WorkspaceStyle)100 };
+            unknown.Normalize();
+            Check(unknown.Palette == ThemeColor.ClassicPurple && unknown.Layout == WorkspaceStyle.Original,
+                "Unknown appearance settings fall back to the originals.");
             MarkdownExport.Write(store, markdownFile, archive);
             Check(File.ReadAllText(markdownFile) == archive, "Markdown file preserves Chinese text and line breaks");
             state.SetSummary(today, false, image.Marker, now.UtcDateTime, new System.Collections.Generic.List<SummaryImage> { image });

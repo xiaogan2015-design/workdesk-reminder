@@ -110,7 +110,7 @@ namespace WorkDesk
                 actions.Children.Add(FocusAction("移出重点", item, 0));
                 panel.Children.Add(TaskRow(item, now, actions));
             }
-            return Ui.Card(panel);
+            return WorkspacePanel(panel);
         }
 
         private Button FocusAction(string label, WorkItem item, int offset)
@@ -185,7 +185,7 @@ namespace WorkDesk
                 controls.Children.Add(add);
                 panel.Children.Add(TaskRow(item, now, controls));
             }
-            return Ui.Card(panel);
+            return WorkspacePanel(panel);
         }
 
         private static StackPanel PlanningActions()
@@ -231,7 +231,7 @@ namespace WorkDesk
             matrix.Children.Add(horizontal);
 
             var origin = new Ellipse {
-                Width = 10, Height = 10, Fill = Brushes.White, Stroke = Ui.Color("#5D35BC"), StrokeThickness = 2,
+                Width = 10, Height = 10, Fill = Brushes.White, Stroke = AppearancePalette.Brush("Accent"), StrokeThickness = 2,
                 HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
                 IsHitTestVisible = false
             };
@@ -259,7 +259,7 @@ namespace WorkDesk
                 if (vertical) rail.RowDefinitions.Add(new RowDefinition());
                 else rail.ColumnDefinitions.Add(new ColumnDefinition());
                 var stroke = new Border {
-                    Background = Ui.Color(i == (vertical ? 0 : 1) ? "#5D35BC" : "#D4C3F6"),
+                    Background = AppearancePalette.Brush(i == (vertical ? 0 : 1) ? "Accent" : "FieldLine"),
                     Width = vertical ? 2 : Double.NaN, Height = vertical ? Double.NaN : 2,
                     HorizontalAlignment = vertical ? HorizontalAlignment.Center : HorizontalAlignment.Stretch,
                     VerticalAlignment = vertical ? VerticalAlignment.Stretch : VerticalAlignment.Center
@@ -270,7 +270,7 @@ namespace WorkDesk
             }
             var head = new Path {
                 Data = Geometry.Parse(vertical ? "M 0,8 L 5,0 L 10,8 Z" : "M 0,0 L 8,5 L 0,10 Z"),
-                Fill = Ui.Color("#5D35BC"),
+                Fill = AppearancePalette.Brush("Accent"),
                 HorizontalAlignment = vertical ? HorizontalAlignment.Center : HorizontalAlignment.Right,
                 VerticalAlignment = vertical ? VerticalAlignment.Top : VerticalAlignment.Center
             };

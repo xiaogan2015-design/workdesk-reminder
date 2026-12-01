@@ -65,6 +65,7 @@ namespace WorkDesk
         internal static void LoadTheme(Application app)
         {
             app.Resources.MergedDictionaries.Add((ResourceDictionary)LoadXaml("Theme.xaml"));
+            AppearancePalette.Apply(app.Resources, ThemeColor.ClassicPurple, WorkspaceStyle.Original);
         }
 
         internal static object LoadXaml(string name)

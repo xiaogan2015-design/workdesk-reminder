@@ -1,0 +1,101 @@
+using System.Windows;
+using System.Windows.Media;
+
+namespace WorkDesk
+{
+    internal static class AppearancePalette
+    {
+        private sealed class Palette
+        {
+            public readonly Color Canvas, Accent, Soft, DarkRail, LightRail, HeroStart, HeroEnd;
+
+            public Palette(string canvas, string accent, string soft, string darkRail, string lightRail, string heroStart, string heroEnd)
+            {
+                Canvas = ColorOf(canvas);
+                Accent = ColorOf(accent);
+                Soft = ColorOf(soft);
+                DarkRail = ColorOf(darkRail);
+                LightRail = ColorOf(lightRail);
+                HeroStart = ColorOf(heroStart);
+                HeroEnd = ColorOf(heroEnd);
+            }
+        }
+
+        internal static readonly string[] Names = { "经典紫", "深蓝", "青绿", "柔雾蓝灰", "暖米白", "雾蓝" };
+        private static readonly Palette[] Palettes = {
+            new Palette("#F5F5FB", "#6040CB", "#EDE8FD", "#241B3D", "#F1ECFA", "#39236F", "#6041BD"),
+            new Palette("#F3F7FC", "#2657BB", "#E7F0FC", "#152840", "#EAF1FB", "#1E4375", "#2B65A8"),
+            new Palette("#F3F8F6", "#0B746F", "#E1F5F0", "#112F32", "#E8F4F0", "#175150", "#237D79"),
+            new Palette("#FAFCFC", "#34586C", "#DFEBF1", "#243D4B", "#ECF3F6", "#294653", "#3E6377"),
+            new Palette("#FAF8F3", "#875239", "#F1E4D7", "#49372D", "#F2EDE4", "#614633", "#895B43"),
+            new Palette("#FAFCFE", "#2E66A2", "#E5F1FC", "#1C334D", "#EAF4FC", "#234D79", "#376EA6")
+        };
+
+        internal static void Apply(ResourceDictionary resources, ThemeColor choice, WorkspaceStyle layout)
+        {
+            var palette = Palettes[(int)choice];
+            bool purple = choice == ThemeColor.ClassicPurple;
+            bool original = layout == WorkspaceStyle.Original;
+            var ink = ColorOf(purple ? "#211A37" : choice == ThemeColor.WarmIvory ? "#322921" : "#24323D");
+            var line = purple ? ColorOf("#E8E4F1") : Mix(Colors.White, palette.Accent, 0.20);
+            var active = original
+                ? (purple ? ColorOf("#493780") : Mix(palette.DarkRail, palette.Accent, 0.57))
+                : Mix(palette.LightRail, palette.Accent, 0.15);
+            Put(resources, "Canvas", palette.Canvas);
+            Put(resources, "Surface", Colors.White);
+            Put(resources, "Ink", ink);
+            Put(resources, "Muted", purple ? ColorOf("#635C75") : Mix(ink, Colors.White, .24));
+            Put(resources, "Line", line);
+            Put(resources, "Accent", palette.Accent);
+            Put(resources, "AccentSoft", palette.Soft);
+            Put(resources, "AccentInk", purple ? ColorOf("#492A9E") : Mix(palette.Accent, ink, .26));
+            Put(resources, "FieldSurface", purple ? ColorOf("#FCFBFF") : Mix(Colors.White, palette.Soft, .25));
+            Put(resources, "FieldLine", purple ? ColorOf("#DDD6EC") : Mix(Colors.White, palette.Accent, .30));
+            Put(resources, "FocusLine", purple ? ColorOf("#896CDD") : palette.Accent);
+            Put(resources, "NeutralMark", purple ? ColorOf("#AA9BBF") : Mix(Colors.White, ink, .53));
+            Put(resources, "ToggleTrack", purple ? ColorOf("#D9D2E9") : Mix(Colors.White, ink, .18));
+            Put(resources, "NavSelection", active);
+            Put(resources, "NavInk", original ? (purple ? ColorOf("#E7DEF7") : palette.Soft) : ink);
+            Put(resources, "NavStrong", original ? Colors.White : ink);
+            Put(resources, "NavBadge", original ? Mix(palette.DarkRail, palette.Accent, .18) : Mix(palette.LightRail, palette.Accent, .08));
+            Put(resources, "HeaderInk", original ? Colors.White : ink);
+            Put(resources, "HeaderHint", original ? palette.Soft : Mix(ink, Colors.White, .24));
+            Put(resources, "HeaderButtonInk", purple ? ColorOf("#3E257D") : palette.Accent);
+            resources["NavSurface"] = !original && choice == ThemeColor.SoftMist && layout != WorkspaceStyle.TopNav
+                ? Gradient(palette.LightRail, ColorOf("#F0F5EE"), new Point(0, 1))
+                : (Brush)Paint(original ? palette.DarkRail : palette.LightRail);
+            resources["HeaderSurface"] = original
+                ? Gradient(palette.HeroStart, palette.HeroEnd, new Point(1, .9))
+                : (Brush)Paint(palette.Soft);
+        }
+
+        internal static SolidColorBrush Brush(string key)
+        {
+            return (SolidColorBrush)Application.Current.FindResource(key);
+        }
+
+        private static Color ColorOf(string value) { return (Color)ColorConverter.ConvertFromString(value); }
+
+        private static Color Mix(Color first, Color second, double amount)
+        {
+            return Color.FromRgb((byte)(first.R + (second.R - first.R) * amount),
+                (byte)(first.G + (second.G - first.G) * amount), (byte)(first.B + (second.B - first.B) * amount));
+        }
+
+        private static SolidColorBrush Paint(Color color)
+        {
+            var brush = new SolidColorBrush(color);
+            brush.Freeze();
+            return brush;
+        }
+
+        private static Brush Gradient(Color first, Color second, Point end)
+        {
+            var brush = new LinearGradientBrush(first, second, new Point(0, 0), end);
+            brush.Freeze();
+            return brush;
+        }
+
+        private static void Put(ResourceDictionary resources, string key, Color color) { resources[key] = Paint(color); }
+    }
+}

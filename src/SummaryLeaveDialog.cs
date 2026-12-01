@@ -37,10 +37,10 @@ namespace WorkDesk
             DockPanel.SetDock(close, Dock.Right);
             header.Children.Add(close);
             var icon = new Border {
-                Width = 38, Height = 38, CornerRadius = new CornerRadius(9), Background = Ui.Color("#EDE8FD"),
+                Width = 38, Height = 38, CornerRadius = new CornerRadius(9), Background = AppearancePalette.Brush("AccentSoft"),
                 Margin = new Thickness(0, 0, 11, 0), Child = new TextBlock {
                     Text = "\uE70B", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 17,
-                    Foreground = Ui.Color("#6040CB"), VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center
+                    Foreground = AppearancePalette.Brush("Accent"), VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center
                 }
             };
             header.Children.Add(icon);
@@ -64,7 +64,7 @@ namespace WorkDesk
             content.Children.Add(actions);
             var card = Ui.Card(content);
             card.Padding = new Thickness(21, 17, 21, 14);
-            card.BorderBrush = Ui.Color("#CFC1F0");
+            card.BorderBrush = AppearancePalette.Brush("Line");
             Content = new ScrollViewer { Content = card, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
             Loaded += delegate { stay.Focus(); };
         }
