@@ -9,13 +9,14 @@ namespace WorkDesk
 {
     internal sealed partial class MainWindow
     {
-        private static readonly string[] PaperNames = { "浅紫", "暖黄", "清白" };
-        private static readonly string[] PaperColors = { "#FAF7FF", "#FFF7DF", "#FFFFFF" };
+        private static readonly string[] PaperNames = { "跟随配色", "暖黄", "清白" };
+        private static readonly string[] PaperColors = { null, "#FFF7DF", "#FFFFFF" };
         private int paperColor;
 
         private Border BuildSummaryPaper(SummaryEditor editor)
         {
-            var paper = new Border { Style = Ui.Style("SummaryPaper"), Background = Ui.Color(PaperColors[paperColor]) };
+            var paper = new Border { Style = Ui.Style("SummaryPaper") };
+            SetPaperBackground(paper);
             var panel = new DockPanel();
             paper.Child = panel;
             var content = new Grid();
@@ -40,14 +41,14 @@ namespace WorkDesk
             tools.Children.Add(SummaryTool("粘贴图片", "粘贴图片", "从剪贴板粘贴截图（Ctrl+V）", delegate { editor.PasteImage(true); }));
 
             var view = new WrapPanel { Margin = new Thickness(5, 0, 0, 0) };
-            var colors = new ComboBox { ItemsSource = PaperNames, SelectedIndex = paperColor, Width = 75, MinHeight = 29,
+            var colors = new ComboBox { ItemsSource = PaperNames, SelectedIndex = paperColor, MinWidth = 85, MinHeight = 29,
                 Margin = new Thickness(0, 0, 6, 0) };
             colors.ToolTip = "编辑纸色";
             AutomationProperties.SetName(colors, "编辑纸色");
             colors.SelectionChanged += delegate {
                 if (colors.SelectedIndex < 0) return;
                 paperColor = colors.SelectedIndex;
-                paper.Background = Ui.Color(PaperColors[paperColor]);
+                SetPaperBackground(paper);
             };
             view.Children.Add(colors);
 
@@ -84,13 +85,19 @@ namespace WorkDesk
             bar.Children.Add(tools);
             bar.Children.Add(view);
             var footer = new Border {
-                Child = bar, Padding = new Thickness(7, 6, 7, 6), BorderBrush = Ui.Color("#E8E0F2"),
+                Child = bar, Padding = new Thickness(7, 6, 7, 6), BorderBrush = AppearancePalette.Brush("Line"),
                 BorderThickness = new Thickness(0, 1, 0, 0)
             };
             DockPanel.SetDock(footer, Dock.Bottom);
             panel.Children.Add(footer);
             panel.Children.Add(content);
             return paper;
+        }
+
+        private void SetPaperBackground(Border paper)
+        {
+            if (paperColor == 0) paper.SetResourceReference(Border.BackgroundProperty, "FieldSurface");
+            else paper.Background = Ui.Color(PaperColors[paperColor]);
         }
 
         private static Button SummaryTool(string text, string name, string hint, RoutedEventHandler click, TextBlock glyph = null)

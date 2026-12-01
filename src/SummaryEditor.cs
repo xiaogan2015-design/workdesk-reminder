@@ -325,7 +325,7 @@ namespace WorkDesk
         private Border MakeFigure(SummaryImage attachment)
         {
             var figure = new Border {
-                CornerRadius = new CornerRadius(8), Background = Ui.Color("#F5F2FC"), BorderBrush = Ui.Color("#DDD4F3"),
+                CornerRadius = new CornerRadius(8), Background = AppearancePalette.Brush("FieldSurface"), BorderBrush = AppearancePalette.Brush("FieldLine"),
                 BorderThickness = new Thickness(1), Padding = new Thickness(5), Margin = new Thickness(2, 4, 4, 4),
                 ToolTip = IsReadOnly ? "右键复制图片" : "右键复制或移除图片"
             };
