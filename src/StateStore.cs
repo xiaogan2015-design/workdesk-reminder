@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO.Compression;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -117,6 +118,7 @@ namespace WorkDesk
         {
             var state = Read<WorkState>(path);
             state.Validate();
+            LoadTaskImages(state.Tasks);
             foreach (var summary in state.Summaries)
             {
                 if (summary.BodyId == null)
@@ -139,7 +141,7 @@ namespace WorkDesk
         private WorkSummary ReadBody(string path, WorkSummary index)
         {
             var body = Read<WorkSummary>(path);
-            if (body.BodyId != null || body.Weekly != index.Weekly || body.Period != index.Period)
+            if (body.BodyId != null || body.EffectiveKind != index.EffectiveKind || body.SpanDays != index.SpanDays || body.Period != index.Period)
                 throw new InvalidDataException("总结文件与记录日期不匹配。");
             body.Validate(true);
             if (body.Images != null)
@@ -147,10 +149,22 @@ namespace WorkDesk
             return body;
         }
 
-        private static List<WorkItem> ReadArchive(string path)
+        private void LoadTaskImages(IEnumerable<WorkItem> tasks)
+        {
+            foreach (var task in tasks)
+                if (task.Images != null)
+                    foreach (var image in task.Images)
+                    {
+                        image.ImagePath = image.FileId == null ? null : ImagePath(image.FileId);
+                        if (image.FileId == null) SummaryImageCodec.RepairLegacy(image);
+                    }
+        }
+
+        private List<WorkItem> ReadArchive(string path)
         {
             var items = Read<List<WorkItem>>(path);
             WorkState.ValidateTasks(items);
+            LoadTaskImages(items);
             if (items.Any(item => !item.ArchivedUtc.HasValue))
                 throw new InvalidDataException("归档文件包含未归档事项。");
             return items;
@@ -182,13 +196,17 @@ namespace WorkDesk
             if (requireExisting && !File.Exists(FilePath) && !File.Exists(FilePath + ".bak"))
                 throw new IOException("数据文件不可用：" + FilePath);
             Directory.CreateDirectory(directory);
-            var disk = state.Copy(false);
+            var disk = state.Copy();
             disk.Version = 2;
+            foreach (var task in disk.Tasks)
+                if (task.Images != null) task.Images = task.Images.Select(SaveImage).ToList();
             disk.ArchiveMonths = SaveArchiveMonths(disk);
             disk.Summaries = disk.Summaries.Select(SaveBody).ToList();
             WriteAtomic(FilePath, FilePath + ".tmp", recovered ? null : FilePath + ".bak", output => Write(output, disk));
             state.Version = disk.Version;
-            state.Tasks = disk.Tasks;
+            var savedTasks = disk.Tasks.ToDictionary(task => task.Id);
+            state.Tasks = state.Tasks.Where(task => !task.ArchivedUtc.HasValue).ToList();
+            foreach (var task in state.Tasks) task.Images = savedTasks[task.Id].Images;
             state.ArchiveMonths = disk.ArchiveMonths;
             state.Summaries = disk.Summaries;
             recovered = false;
@@ -216,10 +234,10 @@ namespace WorkDesk
         {
             if (summary.BodyId != null) return summary;
             var body = new WorkSummary {
-                Weekly = summary.Weekly, Period = summary.Period, UpdatedUtc = summary.UpdatedUtc, Text = summary.Text,
+                Weekly = summary.Weekly, Kind = summary.Kind, SpanDays = summary.SpanDays, Period = summary.Period, UpdatedUtc = summary.UpdatedUtc, Text = summary.Text,
                 Images = summary.Images == null ? null : summary.Images.Select(SaveImage).ToList()
             };
-            var index = new WorkSummary { Weekly = body.Weekly, Period = body.Period, UpdatedUtc = body.UpdatedUtc, BodyId = NewFileId() };
+            var index = new WorkSummary { Weekly = body.Weekly, Kind = body.Kind, SpanDays = body.SpanDays, Period = body.Period, UpdatedUtc = body.UpdatedUtc, BodyId = NewFileId() };
             WriteNew(BodyPath(index.BodyId), output => Write(output, body));
             index.Body = new Lazy<WorkSummary>(() => body);
             return index;
@@ -266,15 +284,59 @@ namespace WorkDesk
 
         public void BackUp(string destination, WorkState state)
         {
-            var snapshot = state.Copy(false);
+            var snapshot = BackupSnapshot(state);
+            WriteExport(destination, output => Write(output, snapshot));
+        }
+
+        private static WorkState BackupSnapshot(WorkState state)
+        {
+            var snapshot = state.Copy();
             snapshot.Version = 1;
-            snapshot.Tasks.AddRange(state.ArchivedTasks());
+            snapshot.Tasks.AddRange(state.ArchivedTasks().Select(task => task.Copy()));
+            foreach (var task in snapshot.Tasks)
+                if (task.Images != null) task.Images = task.Images.Select(image => image.ForBackup()).ToList();
             snapshot.ArchiveMonths = null;
             snapshot.Summaries = state.Summaries.Select(summary => new WorkSummary {
-                Weekly = summary.Weekly, Period = summary.Period, UpdatedUtc = summary.UpdatedUtc, Text = summary.Text,
+                Weekly = summary.Weekly, Kind = summary.Kind, SpanDays = summary.SpanDays, Period = summary.Period, UpdatedUtc = summary.UpdatedUtc, Text = summary.Text,
                 Images = summary.Images == null ? null : summary.Images.Select(image => image.ForBackup()).ToList()
             }).ToList();
-            WriteExport(destination, output => Write(output, snapshot));
+            return snapshot;
+        }
+
+        public void WriteTransferPackage(string destination, WorkState state, bool startupEnabled)
+        {
+            var snapshot = BackupSnapshot(state);
+            WriteExport(destination, output => {
+                using (var archive = new ZipArchive(output, ZipArchiveMode.Create, true))
+                {
+                    using (var data = archive.CreateEntry("WorkDesk-data.json", CompressionLevel.Optimal).Open()) Write(data, snapshot);
+                    using (var writer = new StreamWriter(archive.CreateEntry("startup.txt").Open()))
+                        writer.Write(startupEnabled ? "1" : "0");
+                }
+            });
+        }
+
+        public static WorkState ReadTransferPackage(string file, out bool startupEnabled)
+        {
+            using (var input = File.OpenRead(file))
+            using (var archive = new ZipArchive(input, ZipArchiveMode.Read))
+            {
+                var data = archive.GetEntry("WorkDesk-data.json");
+                var startup = archive.GetEntry("startup.txt");
+                if (data == null || startup == null || data.Length > 1024L * 1024 * 1024 || startup.Length > 8)
+                    throw new InvalidDataException("请选择待办笔记导出的换机数据包。");
+                string enabled;
+                using (var reader = new StreamReader(startup.Open())) enabled = reader.ReadToEnd();
+                if (enabled != "0" && enabled != "1") throw new InvalidDataException("换机包中的启动设置无效。");
+                startupEnabled = enabled == "1";
+                WorkState state;
+                using (var stream = data.Open())
+                    state = new DataContractJsonSerializer(typeof(WorkState)).ReadObject(stream) as WorkState;
+                if (state == null || state.Version != 1 || state.ArchiveMonths != null)
+                    throw new InvalidDataException("换机包中的完整数据无效。");
+                state.Validate();
+                return state;
+            }
         }
 
         internal DateTime? LatestAutomaticBackup()
@@ -333,6 +395,9 @@ namespace WorkDesk
             if (File.Exists(FilePath + ".bak")) CopyFile(FilePath + ".bak", target.FilePath + ".bak");
             var check = target.ReadState(target.FilePath);
             WorkState.ValidateTasks(check.Tasks.Concat(check.ArchivedTasks()));
+            foreach (var image in MarkdownExport.TaskImages(check.Tasks.Concat(check.ArchivedTasks())))
+                if (image.FileId != ImageHash(image.ReadPng()))
+                    throw new InvalidDataException("迁移后的事项图片校验未通过：" + image.Id);
             foreach (var report in check.Summaries)
                 if (report.Images != null)
                     foreach (var image in report.Images)

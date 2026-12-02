@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
+using Microsoft.Win32;
 using Forms = System.Windows.Forms;
 
 namespace WorkDesk
@@ -92,6 +93,19 @@ namespace WorkDesk
             actions.Children.Add(export);
             automatic.Children.Add(actions);
             content.Children.Add(Ui.FormGroup(automatic));
+            var transfer = new StackPanel();
+            transfer.Children.Add(Ui.Text("换机数据打包", "SectionTitle"));
+            var transferHint = Ui.Text("把当前设置、事项、归档、工作总结和图片打成一个 ZIP。新电脑安装相同或更新版本后，可在这里从 ZIP 完整恢复。", "Hint");
+            transferHint.TextWrapping = TextWrapping.Wrap;
+            transferHint.Margin = new Thickness(0, 6, 0, 10);
+            transfer.Children.Add(transferHint);
+            var transferActions = new WrapPanel();
+            var pack = Ui.Button("导出换机包", delegate { ExportTransferPackage(); });
+            pack.Margin = new Thickness(0, 0, 8, 5);
+            transferActions.Children.Add(pack);
+            transferActions.Children.Add(Ui.Button("从换机包恢复", delegate { SelectTransferPackage(); }));
+            transfer.Children.Add(transferActions);
+            content.Children.Add(Ui.FormGroup(transfer));
             RefreshBackupDate();
             UpdateBackupStatus(DateTime.Today);
             return Ui.Card(content);
@@ -100,6 +114,57 @@ namespace WorkDesk
         private static TextBox ReadOnlyPath(string value)
         {
             return new TextBox { Text = value, IsReadOnly = true, TextWrapping = TextWrapping.Wrap };
+        }
+
+        private void ExportTransferPackage()
+        {
+            var dialog = new SaveFileDialog {
+                Title = "导出换机数据包", FileName = "待办笔记换机包-" + WorkState.PeriodKey(DateTime.Today, false),
+                Filter = "待办笔记换机包 (*.zip)|*.zip", AddExtension = true
+            };
+            if (dialog.ShowDialog(this) != true) return;
+            try
+            {
+                store.WriteTransferPackage(dialog.FileName, state, StartupRegistration.Enabled);
+                Banner("换机数据包已导出。" + Environment.NewLine + dialog.FileName);
+            }
+            catch (Exception ex) { Banner("换机数据包导出失败：" + ex.Message); }
+        }
+
+        private void SelectTransferPackage()
+        {
+            var dialog = new OpenFileDialog { Title = "选择待办笔记换机数据包", Filter = "待办笔记换机包 (*.zip)|*.zip" };
+            if (dialog.ShowDialog(this) == true) RestoreTransferPackage(dialog.FileName);
+        }
+
+        internal void RestoreTransferPackage(string file)
+        {
+            if (automaticBackupRunning) { Banner("正在自动备份，请等备份完成后再恢复。"); return; }
+            if (!CanLeaveSummary()) return;
+            bool dataRestored = false;
+            try
+            {
+                bool startup;
+                var restored = StateStore.ReadTransferPackage(file, out startup);
+                var message = "将用换机包替换当前数据目录中的设置和记录。\n" +
+                    "待恢复：事项 " + restored.Tasks.Count + " 项（含归档），工作总结 " + restored.Summaries.Count + " 篇。\n" +
+                    "当前数据会由保存流程留作上一份备份。";
+                if (new DeskPrompt(this, "确认恢复换机数据", message, null, "替换并恢复").ShowDialog() != true) return;
+                if (!Commit(restored)) return;
+                dataRestored = true;
+                string startupError = null;
+                try { StartupRegistration.SetEnabled(startup); }
+                catch (Exception ex) { startupError = ex.Message; }
+                backupDateLoaded = false;
+                automaticBackupError = null;
+                retryBackupUtc = DateTime.MinValue;
+                Ui.ApplyTypography(state.Appearance);
+                ApplyWorkspaceAppearance();
+                SetPage(DeskPage.Settings, "设置", BuildSettingsPage());
+                RefreshDashboard();
+                Banner(startupError == null ? "换机数据已恢复。" : "数据已恢复，但登录启动设置未能应用：" + startupError);
+            }
+            catch (Exception ex) { Banner(dataRestored ? "数据已恢复，但界面刷新失败。请重新打开应用：" + ex.Message : "换机数据恢复失败，当前数据未更改：" + ex.Message); }
         }
 
         private void ChooseDataDirectory()

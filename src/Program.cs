@@ -9,13 +9,19 @@ using System.Windows.Markup;
 [assembly: AssemblyProduct("待办笔记")]
 [assembly: AssemblyDescription("Windows 工作待办与总结")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8", FrameworkDisplayName = ".NET Framework 4.8")]
-[assembly: AssemblyVersion("1.11.0.0")]
-[assembly: AssemblyFileVersion("1.11.0.0")]
+[assembly: AssemblyVersion("1.13.0.0")]
+[assembly: AssemblyFileVersion("1.13.0.0")]
 
 namespace WorkDesk
 {
     internal static class Program
     {
+        static Program()
+        {
+            EventManager.RegisterClassHandler(typeof(Window), FrameworkElement.LoadedEvent,
+                new RoutedEventHandler(WindowFrame.OnLoaded));
+        }
+
         [STAThread]
         public static int Main(string[] args)
         {

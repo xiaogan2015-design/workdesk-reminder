@@ -25,7 +25,7 @@ namespace WorkDesk
 
         private void RefreshReportCalendar()
         {
-            var recorded = new HashSet<string>(state.Summaries.Where(report => report.Weekly == summaryWeekly).Select(report => report.Period));
+            var recorded = new HashSet<string>(state.Summaries.Where(report => report.EffectiveKind == summaryKind).Select(report => report.Period));
             reportCalendar.Children.Clear();
             var header = new DockPanel { Margin = new Thickness(0, 0, 0, 7) };
             var year = CalendarButton("年", "按年查看记录", delegate { calendarYear = true; RefreshReportCalendar(); }, calendarYear ? "Primary" : null);
@@ -55,7 +55,7 @@ namespace WorkDesk
             reportCalendar.Children.Add(navigation);
             reportCalendar.Children.Add(calendarYear ? YearCalendar(recorded) : MonthCalendar(recorded));
             string mark = calendarYear ? "彩色小格" : "圆点";
-            var legend = Ui.Text(mark + (summaryWeekly ? "表示已保存的周报，标在周一。" : "表示已保存的日报。"), "Hint");
+            var legend = Ui.Text(mark + "表示已保存的" + ReportName(summaryKind) + "，标在周期首日。", "Hint");
             legend.Margin = new Thickness(0, 6, 0, 0);
             reportCalendar.Children.Add(legend);
         }
@@ -100,8 +100,8 @@ namespace WorkDesk
                 });
                 if (saved)
                 {
-                    var button = CalendarButton("", (summaryWeekly ? "打开周报 " : "打开日报 ") + key,
-                        delegate { OpenSummary(day, summaryWeekly); }, selected ? "Primary" : null);
+                    var button = CalendarButton("", "打开" + ReportName(summaryKind) + " " + key,
+                        delegate { OpenSummary(day, summaryKind); }, selected ? "Primary" : null);
                     button.Content = label;
                     AutomationProperties.SetItemStatus(button, selected ? "正在查看，已保存" : "已保存");
                     button.Padding = new Thickness(0, 2, 0, 2);

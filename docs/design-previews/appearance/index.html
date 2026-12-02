@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>待办笔记外观设计存档</title>
+<style>
+  :root { color-scheme: light; background: #f2f3f4; color: #222629; font: 16px/1.6 "Segoe UI", "Microsoft YaHei", sans-serif; }
+  body { margin: 0 auto; max-width: 1400px; padding: 36px clamp(16px, 4vw, 56px); }
+  h1 { font-size: clamp(26px, 4vw, 40px); margin: 0; }
+  h2 { font-size: 21px; margin: 32px 0 12px; }
+  h3 { font-size: 17px; margin: 12px 0 4px; }
+  p { margin: 0 0 12px; }
+  a { color: #30373e; text-underline-offset: 3px; }
+  a:focus-visible { outline: 2px solid #454b4f; outline-offset: 4px; }
+  .designs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); gap: 16px; }
+  article { padding: 12px; border-radius: 12px; background: #fcfcfc; }
+  img { display: block; width: 100%; height: auto; border-radius: 5px; }
+  .colors { display: flex; flex-wrap: wrap; gap: 8px 12px; font-size: 13px; }
+  .colors span::before { display: inline-block; content: ""; width: 12px; height: 12px; vertical-align: -1px; margin-right: 5px; border: 1px solid #b4b7ba; border-radius: 3px; background: var(--swatch); }
+  ul { padding-left: 24px; }
+  details { margin-top: 24px; }
+  summary { cursor: pointer; font-weight: 600; }
+</style>
+<main>
+  <h1>待办笔记外观设计存档</h1>
+  <p>三种灰白配色均用当前 WPF 布局和相同示例数据渲染。点击预览图可看原尺寸。</p>
+  <h2>灰白配色</h2>
+  <section class="designs" aria-label="灰白色系候选">
+    <article>
+      <a href="gray-white/01-neutral-gray.png"><img src="gray-white/01-neutral-gray.png" alt="中性雾灰工作台全图"></a>
+      <h3>A · 中性雾灰（已选）</h3>
+      <p>浅灰画布、暖冷偏向较弱。导航、侧卡和统计区以灰度分层，主操作用炭灰。</p>
+      <div class="colors"><span style="--swatch:#F2F3F4">画布 #F2F3F4</span><span style="--swatch:#FCFCFC">卡片 #FCFCFC</span><span style="--swatch:#454B4F">强调 #454B4F</span></div>
+    </article>
+    <article>
+      <a href="gray-white/02-warm-gray.png"><img src="gray-white/02-warm-gray.png" alt="暖白灰工作台全图"></a>
+      <h3>B · 暖白灰</h3>
+      <p>接近纸张的暖灰底，卡片更白，主操作和文字跟随深暖灰。</p>
+      <div class="colors"><span style="--swatch:#F4F2EF">画布 #F4F2EF</span><span style="--swatch:#FDFCFA">卡片 #FDFCFA</span><span style="--swatch:#645D55">强调 #645D55</span></div>
+    </article>
+    <article>
+      <a href="gray-white/03-graphite-gray.png"><img src="gray-white/03-graphite-gray.png" alt="银灰石墨工作台全图"></a>
+      <h3>C · 银灰石墨</h3>
+      <p>较明显的银灰底和石墨色主操作。导航选中项与区块之间的明暗差更大。</p>
+      <div class="colors"><span style="--swatch:#EBECEE">画布 #EBECEE</span><span style="--swatch:#FBFBFC">卡片 #FBFBFC</span><span style="--swatch:#303238">强调 #303238</span></div>
+    </article>
+  </section>
+  <h2>配套页面与布局</h2>
+  <div class="designs">
+    <article><a href="gray-white/04-neutral-gray-summary.png"><img loading="lazy" src="gray-white/04-neutral-gray-summary.png" alt="中性雾灰工作总结"></a><h3>A · 工作总结</h3></article>
+    <article><a href="gray-white/05-neutral-gray-planning.png"><img loading="lazy" src="gray-white/05-neutral-gray-planning.png" alt="中性雾灰工作规划"></a><h3>A · 工作规划</h3></article>
+    <article><a href="gray-white/06-graphite-original.png"><img loading="lazy" src="gray-white/06-graphite-original.png" alt="银灰石墨与原始侧栏布局"></a><h3>C · 原始侧栏布局</h3></article>
+  </div>
+  <h2>中性雾灰实现截图</h2>
+  <p>这三张图从交付的测试 EXE 渲染，采用白色主窗口画布。<a href="../../images/neutral-gray-white-canvas.png">工作台</a> · <a href="accepted/neutral-gray-white-summary.png">工作总结</a> · <a href="accepted/neutral-gray-white-planning.png">工作规划</a></p>
+  <h2>总结提醒跟随配色</h2>
+  <p><a href="accepted/summary-reminder/01-deep-blue-cards.png">深蓝 × 卡片工作台</a> · <a href="accepted/summary-reminder/">各布局实测截图</a></p>
+  <h2>设计规则与来源</h2>
+  <ul>
+    <li>画布采用灰白。右侧辅助卡和统计带用填充区分，同底色事项清单保留细边界。</li>
+    <li>主题影响导航、按钮、选中态及钟面图标。任务状态保留玫红、橙、蓝、绿及文字标签。配色可与布局交叉搭配。</li>
+    <li>候选稿从提交 <code>86783c3</code> 的独立工作副本构建。A 已加入应用设置，其余候选保留供对照。两批截图均使用示例数据。</li>
+    <li>ImageGen 另生成了一张<a href="gray-white/concept-neutral-gray.png">中性雾灰概念图</a>。<a href="gray-white/concept-prompt.txt">生成提示词</a></li>
+  </ul>
+  <details>
+    <summary>历史设计稿与 WPF 截图</summary>
+    <ul>
+      <li><a href="previous-concepts/07-d-soft-mist-selected.png">D · 柔雾蓝灰</a></li>
+      <li><a href="previous-concepts/06-e-warm-ivory-cards.png">E · 暖米白卡片</a></li>
+      <li><a href="previous-concepts/05-f-sky-blue-top-nav.png">F · 雾蓝顶栏</a></li>
+      <li><a href="previous-concepts/">历次概念图目录</a></li>
+      <li><a href="previous-wpf/">历次 WPF 截图目录</a></li>
+      <li><a href="../../images/neutral-gray.png">中性雾灰浅灰画布初版</a></li>
+      <li><a href="white-canvas/">全配色白底试稿存档</a></li>
+    </ul>
+  </details>
+</main>
+</html>

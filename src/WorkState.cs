@@ -18,6 +18,7 @@ namespace WorkDesk
         [DataMember] public string Id = Guid.NewGuid().ToString("N");
         [DataMember] public string Title;
         [DataMember] public string Notes;
+        [DataMember(EmitDefaultValue = false)] public List<SummaryImage> Images;
         [DataMember] public DateTime? DueUtc;
         [DataMember] public int LeadMinutes = 30;
         [DataMember] public DateTime? CompletedUtc;
@@ -26,7 +27,12 @@ namespace WorkDesk
         [DataMember(EmitDefaultValue = false)] public bool AutoArchivePaused;
         [DataMember(EmitDefaultValue = false)] public TaskQuadrant Quadrant;
 
-        public WorkItem Copy() { return (WorkItem)MemberwiseClone(); }
+        public WorkItem Copy()
+        {
+            var copy = (WorkItem)MemberwiseClone();
+            if (Images != null) copy.Images = new List<SummaryImage>(Images);
+            return copy;
+        }
 
         public void SetSchedule(DateTime? dueUtc, int leadMinutes)
         {
@@ -66,10 +72,14 @@ namespace WorkDesk
         }
     }
 
+    internal enum ReportKind { Daily, Weekly, Monthly, Custom }
+
     [DataContract]
     internal sealed class WorkSummary
     {
         [DataMember] public bool Weekly;
+        [DataMember(EmitDefaultValue = false)] public ReportKind Kind;
+        [DataMember(EmitDefaultValue = false)] public int SpanDays;
         [DataMember] public string Period;
         [DataMember] public DateTime UpdatedUtc;
         [DataMember(Name = "Text", EmitDefaultValue = false)] private string text;
@@ -79,6 +89,7 @@ namespace WorkDesk
 
         public string Text { get { return Body == null ? text : Body.Value.text; } set { text = value; } }
         public List<SummaryImage> Images { get { return Body == null ? images : Body.Value.images; } set { images = value; } }
+        public ReportKind EffectiveKind { get { return Kind == ReportKind.Daily && Weekly ? ReportKind.Weekly : Kind; } }
 
         internal void Validate(bool indexed)
         {
@@ -169,9 +180,13 @@ namespace WorkDesk
     {
         [DataMember] public bool DailyEnabled = true;
         [DataMember] public int DailyMinute = 17 * 60;
-        [DataMember] public bool WeeklyEnabled = false;
+        [DataMember] public bool WeeklyEnabled = true;
         [DataMember] public int WeeklyMinute = 17 * 60;
         [DataMember] public DayOfWeek WeeklyDay = DayOfWeek.Friday;
+        [DataMember(EmitDefaultValue = false)] public bool MonthlyEnabled;
+        [DataMember(EmitDefaultValue = false)] public bool CustomEnabled;
+        [DataMember(EmitDefaultValue = false)] public int CustomDays;
+        [DataMember(EmitDefaultValue = false)] public string CustomStart;
     }
 
     [DataContract]
@@ -210,6 +225,9 @@ namespace WorkDesk
         [DataMember] public int EditorSize = DefaultSize;
         [DataMember(EmitDefaultValue = false)] public ThemeColor Palette;
         [DataMember(EmitDefaultValue = false)] public WorkspaceStyle Layout;
+        [DataMember(EmitDefaultValue = false)] public bool HideTaskNotes = false;
+        [DataMember(EmitDefaultValue = false)] public bool DisableDoubleClickCreate = false;
+        [DataMember(EmitDefaultValue = false)] public bool SeparateExportImages = false;
 
         public AppearanceSettings Copy() { return (AppearanceSettings)MemberwiseClone(); }
 
@@ -222,22 +240,22 @@ namespace WorkDesk
         }
     }
 
-    internal enum TaskFilter { Pending, Today, Overdue, Completed, Archived }
+    internal enum TaskFilter { Pending, Today, Overdue, CompletedToday, Completed, Archived }
 
     internal sealed class ReminderBatch
     {
         public WorkItem[] Tasks;
         public bool Daily;
         public bool Weekly;
+        public bool Monthly;
+        public bool Custom;
         public DateTime Day;
-        public bool Any { get { return Tasks.Length > 0 || Daily || Weekly; } }
+        public bool Any { get { return Tasks.Length > 0 || Daily || Weekly || Monthly || Custom; } }
     }
 
     [DataContract]
-    internal sealed class WorkState
+    internal sealed class WorkState : IExtensibleDataObject
     {
-        public const int DailyChecklistLength = 6;
-
         [DataMember] public int Version = 1;
         [DataMember] public List<WorkItem> Tasks = new List<WorkItem>();
         [DataMember] public List<WorkSummary> Summaries = new List<WorkSummary>();
@@ -249,12 +267,13 @@ namespace WorkDesk
         [DataMember(EmitDefaultValue = false)] internal List<ArchiveMonth> ArchiveMonths;
         [DataMember] public string LastDailyReminder;
         [DataMember] public string LastWeeklyReminder;
+        [DataMember(EmitDefaultValue = false)] public string LastMonthlyReminder;
+        [DataMember(EmitDefaultValue = false)] public string LastCustomReminder;
         [DataMember(EmitDefaultValue = false)] public string DailyClearedOn;
         [DataMember(EmitDefaultValue = false)] private Dictionary<string, DateTime> dailyClearedCompletions;
         [DataMember(EmitDefaultValue = false)] private string FocusDate;
         [DataMember(EmitDefaultValue = false)] private string[] FocusIds;
-        [DataMember(EmitDefaultValue = false)] private string DailyChecklistDate;
-        [DataMember(EmitDefaultValue = false)] private bool[] DailyChecklistSteps;
+        public ExtensionDataObject ExtensionData { get; set; }
 
         internal int DefaultTaskDeadlineMinute { get { return NewTaskDeadlineMinute ?? 18 * 60; } }
 
@@ -276,24 +295,58 @@ namespace WorkDesk
             return (weekly ? WeekStart(date) : date.Date).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         }
 
-        public bool[] GetDailyChecklist(DateTime date)
+        public DateTime ReportStart(DateTime date, ReportKind kind)
         {
-            if (DailyChecklistDate != PeriodKey(date, false) || DailyChecklistSteps == null || DailyChecklistSteps.Length != DailyChecklistLength)
-                return new bool[DailyChecklistLength];
-            return (bool[])DailyChecklistSteps.Clone();
+            if (kind == ReportKind.Weekly) return WeekStart(date);
+            if (kind == ReportKind.Monthly) return new DateTime(date.Year, date.Month, 1);
+            if (kind != ReportKind.Custom || Settings.CustomDays < 1 || String.IsNullOrEmpty(Settings.CustomStart)) return date.Date;
+            if (Summaries.Any(summary => summary.EffectiveKind == ReportKind.Custom && summary.Period == PeriodKey(date, false))) return date.Date;
+            DateTime start;
+            if (!DateTime.TryParseExact(Settings.CustomStart, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out start)) return date.Date;
+            int distance = (date.Date - start).Days;
+            return start.AddDays((int)Math.Floor((double)distance / Settings.CustomDays) * Settings.CustomDays);
         }
 
-        public void SetDailyChecklist(DateTime date, bool[] steps)
+        public string ReportKey(DateTime date, ReportKind kind) { return PeriodKey(ReportStart(date, kind), false); }
+
+        private bool CustomReportDue(DateTime day)
         {
-            if (steps.Length != DailyChecklistLength) throw new ArgumentException("Unexpected daily checklist length.", "steps");
-            DailyChecklistDate = PeriodKey(date, false);
-            DailyChecklistSteps = (bool[])steps.Clone();
+            DateTime start;
+            return Settings.CustomEnabled && Settings.CustomDays >= 2 &&
+                DateTime.TryParseExact(Settings.CustomStart, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out start) &&
+                day.Date >= start && (day.Date - start).Days % Settings.CustomDays == Settings.CustomDays - 1;
+        }
+
+        public WorkSummary FindSummary(DateTime date, ReportKind kind)
+        {
+            string period = ReportKey(date, kind);
+            return Summaries.Find(s => s.EffectiveKind == kind && s.Period == period);
         }
 
         public WorkSummary FindSummary(DateTime date, bool weekly)
         {
-            var period = PeriodKey(date, weekly);
-            return Summaries.Find(s => s.Weekly == weekly && s.Period == period);
+            return FindSummary(date, weekly ? ReportKind.Weekly : ReportKind.Daily);
+        }
+
+        public void SetSummary(DateTime date, ReportKind kind, string text, DateTime updatedUtc, List<SummaryImage> images = null)
+        {
+            var summary = FindSummary(date, kind);
+            if (summary != null) Summaries.Remove(summary);
+            if (String.IsNullOrWhiteSpace(text))
+            {
+                if (summary != null && kind == ReportKind.Daily && date.Date == updatedUtc.ToLocalTime().Date)
+                {
+                    DailyClearedOn = summary.Period;
+                    dailyClearedCompletions = CompletedOn(date).ToDictionary(item => item.Id, item => item.CompletedUtc.Value);
+                }
+                return;
+            }
+            Summaries.Add(new WorkSummary {
+                Period = ReportKey(date, kind), Weekly = kind == ReportKind.Weekly, Kind = kind,
+                SpanDays = kind == ReportKind.Custom ? Settings.CustomDays : 0,
+                Text = text, UpdatedUtc = updatedUtc,
+                Images = images != null && images.Count != 0 ? new List<SummaryImage>(images) : null
+            });
         }
 
         public const int FocusLimit = 3;
@@ -314,21 +367,7 @@ namespace WorkDesk
 
         public void SetSummary(DateTime date, bool weekly, string text, DateTime updatedUtc, List<SummaryImage> images = null)
         {
-            var summary = FindSummary(date, weekly);
-            if (summary != null) Summaries.Remove(summary);
-            if (String.IsNullOrWhiteSpace(text))
-            {
-                if (summary != null && !weekly && date.Date == updatedUtc.ToLocalTime().Date)
-                {
-                    DailyClearedOn = summary.Period;
-                    dailyClearedCompletions = CompletedOn(date).ToDictionary(item => item.Id, item => item.CompletedUtc.Value);
-                }
-                return;
-            }
-            Summaries.Add(new WorkSummary {
-                Period = PeriodKey(date, weekly), Weekly = weekly, Text = text, UpdatedUtc = updatedUtc,
-                Images = images != null && images.Count != 0 ? new List<SummaryImage>(images) : null
-            });
+            SetSummary(date, weekly ? ReportKind.Weekly : ReportKind.Daily, text, updatedUtc, images);
         }
 
         internal IEnumerable<WorkItem> CompletedOn(DateTime date)
@@ -351,8 +390,10 @@ namespace WorkDesk
             if (filter == TaskFilter.Archived)
                 return Tasks.Where(t => t.ArchivedUtc.HasValue).Concat(ArchivedTasks()).OrderByDescending(t => t.ArchivedUtc);
             var active = Tasks.Where(t => !t.ArchivedUtc.HasValue);
-            if (filter == TaskFilter.Completed)
-                return active.Where(t => t.CompletedUtc.HasValue).OrderByDescending(t => t.CompletedUtc);
+            if (filter == TaskFilter.Completed || filter == TaskFilter.CompletedToday)
+                return active.Where(t => t.CompletedUtc.HasValue &&
+                    (filter != TaskFilter.CompletedToday || t.CompletedUtc.Value.ToLocalTime().Date == now.Date))
+                    .OrderByDescending(t => t.CompletedUtc);
             var pending = active.Where(t => !t.CompletedUtc.HasValue);
             if (filter == TaskFilter.Today)
                 pending = pending.Where(t => t.DueUtc.HasValue && t.DueUtc.Value.ToLocalTime().Date == now.Date);
@@ -420,7 +461,11 @@ namespace WorkDesk
                 Daily = Settings.DailyEnabled && minute >= Settings.DailyMinute &&
                     LastDailyReminder != PeriodKey(day, false) && FindSummary(day, false) == null,
                 Weekly = Settings.WeeklyEnabled && now.DayOfWeek == Settings.WeeklyDay && minute >= Settings.WeeklyMinute &&
-                    LastWeeklyReminder != PeriodKey(day, true) && FindSummary(day, true) == null
+                    LastWeeklyReminder != PeriodKey(day, true) && FindSummary(day, true) == null,
+                Monthly = Settings.MonthlyEnabled && day.Day == DateTime.DaysInMonth(day.Year, day.Month) && minute >= Settings.DailyMinute &&
+                    LastMonthlyReminder != ReportKey(day, ReportKind.Monthly) && FindSummary(day, ReportKind.Monthly) == null,
+                Custom = CustomReportDue(day) &&
+                    minute >= Settings.DailyMinute && LastCustomReminder != ReportKey(day, ReportKind.Custom) && FindSummary(day, ReportKind.Custom) == null
             };
         }
 
@@ -430,6 +475,8 @@ namespace WorkDesk
             foreach (var item in Tasks.Where(t => ids.Contains(t.Id))) item.ReminderShown = true;
             if (batch.Daily) LastDailyReminder = PeriodKey(batch.Day, false);
             if (batch.Weekly) LastWeeklyReminder = PeriodKey(batch.Day, true);
+            if (batch.Monthly) LastMonthlyReminder = ReportKey(batch.Day, ReportKind.Monthly);
+            if (batch.Custom) LastCustomReminder = ReportKey(batch.Day, ReportKind.Custom);
         }
 
         public WorkState Copy(bool copyTasks = true)
@@ -443,11 +490,17 @@ namespace WorkDesk
 
         public void Validate()
         {
+            DateTime customStart;
             if ((Version != 1 && Version != 2) || Tasks == null || Summaries == null || Settings == null ||
                 Settings.DailyMinute < 0 || Settings.DailyMinute >= 1440 ||
                 Settings.WeeklyMinute < 0 || Settings.WeeklyMinute >= 1440 ||
+                (Settings.CustomEnabled && (Settings.CustomDays < 2 || Settings.CustomDays > 3650 ||
+                    !DateTime.TryParseExact(Settings.CustomStart, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out customStart))) ||
                 !Enum.IsDefined(typeof(DayOfWeek), Settings.WeeklyDay))
                 throw new InvalidDataException("Invalid WorkDesk data version or reminder settings.");
+
+            if (!Settings.DailyEnabled && !Settings.WeeklyEnabled && !Settings.MonthlyEnabled && !Settings.CustomEnabled)
+                Settings.DailyEnabled = true;
 
             if (Appearance == null) Appearance = new AppearanceSettings();
             Appearance.Normalize();
@@ -468,7 +521,12 @@ namespace WorkDesk
                 DateTime date;
                 if (summary == null ||
                     !DateTime.TryParseExact(summary.Period, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out date) ||
-                    summary.Period != PeriodKey(date, summary.Weekly) || !summaryKeys.Add(summary.Weekly + summary.Period))
+                    !Enum.IsDefined(typeof(ReportKind), summary.EffectiveKind) ||
+                    (summary.Weekly && summary.Kind != ReportKind.Daily && summary.Kind != ReportKind.Weekly) ||
+                    (summary.EffectiveKind == ReportKind.Weekly && summary.Period != PeriodKey(date, true)) ||
+                    (summary.EffectiveKind == ReportKind.Monthly && date.Day != 1) ||
+                    (summary.EffectiveKind == ReportKind.Custom && (summary.SpanDays < 0 || summary.SpanDays > 3650)) ||
+                    !summaryKeys.Add(summary.EffectiveKind + summary.Period))
                     throw new InvalidDataException("Invalid WorkDesk summary.");
                 summary.Validate(Version == 2);
             }
@@ -483,6 +541,14 @@ namespace WorkDesk
                     String.IsNullOrWhiteSpace(item.Title) || item.LeadMinutes < 0 || item.LeadMinutes > WorkItem.MaxLead)
                     throw new InvalidDataException("Invalid WorkDesk task.");
                 if (!Enum.IsDefined(typeof(TaskQuadrant), item.Quadrant)) item.Quadrant = TaskQuadrant.Unclassified;
+                if (item.Images != null)
+                {
+                    var imageIds = new HashSet<string>();
+                    foreach (var image in item.Images)
+                        if (image == null || !image.IsValid(true) || !imageIds.Add(image.Id) ||
+                            item.Notes == null || !item.Notes.Contains(image.Marker))
+                            throw new InvalidDataException("Invalid WorkDesk task image.");
+                }
             }
         }
     }

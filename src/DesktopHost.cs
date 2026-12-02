@@ -50,6 +50,7 @@ namespace WorkDesk
         private readonly Forms.NotifyIcon tray;
         private Drawing.Icon icon;
         private readonly Forms.ContextMenuStrip menu;
+        private readonly Drawing.Font menuFont;
         private Drawing.Bitmap openIcon;
         private readonly Drawing.Bitmap exitIcon;
         private readonly DispatcherTimer timer;
@@ -62,9 +63,11 @@ namespace WorkDesk
             this.app = app;
             this.window = window;
             icon = AppearanceIcons.Create(window.State.Appearance, 32);
+            menuFont = new Drawing.Font("Microsoft YaHei UI", Math.Max(16, window.State.Appearance.InterfaceSize), Drawing.GraphicsUnit.Pixel);
             menu = new Forms.ContextMenuStrip {
+                Font = menuFont,
                 Renderer = new TrayMenuRenderer(), Padding = new Forms.Padding(7),
-                ImageScalingSize = new Drawing.Size(16, 16), MinimumSize = new Drawing.Size(152, 0)
+                ImageScalingSize = new Drawing.Size(20, 20), MinimumSize = new Drawing.Size(220, 0)
             };
             openIcon = TrayMenuRenderer.Icon("\uE80F", TrayMenuRenderer.PaletteColor("Accent"));
             exitIcon = TrayMenuRenderer.Icon("\uE8AC", Drawing.ColorTranslator.FromHtml("#9D3E54"));
@@ -98,7 +101,7 @@ namespace WorkDesk
         private void AddTrayItem(string label, Drawing.Image image, string color, EventHandler action)
         {
             var item = new Forms.ToolStripMenuItem(label, image, action) {
-                AutoSize = false, Height = 37, Width = 162, Padding = new Forms.Padding(2),
+                AutoSize = false, Height = 46, Width = 220, Padding = new Forms.Padding(6),
                 ForeColor = Drawing.ColorTranslator.FromHtml(color)
             };
             menu.Items.Add(item);
@@ -146,9 +149,9 @@ namespace WorkDesk
                     batch.Tasks = batch.Tasks.Where(t => active.Contains(t.Id)).ToArray();
                 }
                 if (!batch.Any) continue;
-                popup = new ReminderPopup(batch, window.FontFamily, delegate(bool? weekly) {
+                popup = new ReminderPopup(batch, window.FontFamily, delegate(ReportKind? kind) {
                     window.ShowWorkspace();
-                    return weekly.HasValue ? window.OpenSummary(batch.Day, weekly.Value) : window.OpenWorkbench(true);
+                    return kind.HasValue ? window.OpenSummary(batch.Day, kind.Value) : window.OpenWorkbench(true);
                 });
                 popup.Closed += delegate { popup = null; ShowNext(); };
                 popup.Show();
@@ -190,6 +193,7 @@ namespace WorkDesk
             tray.Visible = false;
             tray.Dispose();
             menu.Dispose();
+            menuFont.Dispose();
             openIcon.Dispose();
             exitIcon.Dispose();
             if (icon != null) icon.Dispose();
@@ -283,7 +287,7 @@ namespace WorkDesk
     {
         private readonly DispatcherTimer expiration;
 
-        public ReminderPopup(ReminderBatch batch, FontFamily font, Func<bool?, bool> open)
+        public ReminderPopup(ReminderBatch batch, FontFamily font, Func<ReportKind?, bool> open)
         {
             Title = "待办笔记提醒";
             FontFamily = font;
@@ -319,8 +323,10 @@ namespace WorkDesk
                 AddNotice(contents, overdue == 0 ? StatusTone.Upcoming : StatusTone.Overdue,
                     title, text, "打开事项", delegate { return open(null); });
             }
-            if (batch.Daily) AddNotice(contents, StatusTone.Pending, "日报提醒", "该写今天的工作总结了。", "写日报", delegate { return open(false); });
-            if (batch.Weekly) AddNotice(contents, StatusTone.Weekly, StatusTone.Weekly.Label, "该写本周的工作总结了。", "写周报", delegate { return open(true); });
+            if (batch.Daily) AddNotice(contents, StatusTone.Pending, "日报提醒", "该写今天的工作总结了。", "写日报", delegate { return open(ReportKind.Daily); });
+            if (batch.Weekly) AddNotice(contents, StatusTone.Weekly, StatusTone.Weekly.Label, "该写本周的工作总结了。", "写周报", delegate { return open(ReportKind.Weekly); });
+            if (batch.Monthly) AddNotice(contents, StatusTone.Weekly, "月报提醒", "该写本月的工作总结了。", "写月报", delegate { return open(ReportKind.Monthly); });
+            if (batch.Custom) AddNotice(contents, StatusTone.Weekly, "自定义总结提醒", "该写本周期的工作总结了。", "写总结", delegate { return open(ReportKind.Custom); });
 
             var card = Ui.Card(contents);
             card.SetResourceReference(Border.BorderBrushProperty, "Line");

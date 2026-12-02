@@ -14,7 +14,15 @@ namespace WorkDesk
 {
     internal sealed partial class MainWindow
     {
-        private const string ReportFormats = "Markdown（内嵌图片） (*.md)|*.md|网页（内嵌图片） (*.html)|*.html|Markdown 和图片压缩包 (*.zip)|*.zip";
+        private string ReportFormats
+        {
+            get
+            {
+                return state.Appearance.SeparateExportImages
+                    ? "Markdown 和图片压缩包 (*.zip)|*.zip|Markdown（独立图片） (*.md)|*.md|网页（内嵌图片） (*.html)|*.html"
+                    : "Markdown（内嵌图片） (*.md)|*.md|网页（内嵌图片） (*.html)|*.html|Markdown 和图片压缩包 (*.zip)|*.zip";
+            }
+        }
         private const string DefaultFontChoice = "系统默认字体";
         private enum DeskPage { Desk, Archive, Summary, Settings, Help, Planning }
         private static readonly string[] Weekdays = { "星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六" };
@@ -27,6 +35,7 @@ namespace WorkDesk
         private DateTime summaryDate;
         private DateTime summaryAnchor;
         private bool summaryWeekly;
+        private ReportKind summaryKind;
         private string savedSummary;
         private SummaryEditor summaryInput;
         private StackPanel historyRows;
@@ -54,12 +63,12 @@ namespace WorkDesk
             AutomationProperties.SetName(settings, "设置");
             desk.Click += delegate { OpenWorkbench(false); };
             archive.Click += delegate { OpenArchive(); };
-            summary.Click += delegate { if (page != DeskPage.Summary) OpenSummary(DateTime.Today, false); };
-            planning.Click += delegate { OpenPlanning(false); };
+            summary.Click += delegate { if (page != DeskPage.Summary) OpenSummary(DateTime.Today, FirstEnabledSummaryKind()); };
+            planning.Click += delegate { OpenPlanning(); };
             settings.Click += delegate { OpenSettings(); };
             Element<Button>("HelpButton").Click += delegate { OpenHelp(); };
             Element<Button>("TodaySummary").Click += delegate { OpenSummary(DateTime.Today, false); };
-            Element<Button>("OpenFocus").Click += delegate { OpenPlanning(true); };
+            Element<Button>("OpenFocus").Click += delegate { OpenPlanning(); };
             Element<Button>("OpenSettings").Click += delegate { OpenSettings(); };
             Element<Button>("CopyPlan").Click += delegate { ExportPlan(true); };
             Element<Button>("ExportPlan").Click += delegate { ExportPlan(false); };
@@ -81,11 +90,25 @@ namespace WorkDesk
             var pageScroll = Element<ScrollViewer>("PageScroll");
             pageScroll.ScrollChanged += delegate(object sender, ScrollChangedEventArgs e) {
                 if (!ReferenceEquals(e.OriginalSource, pageScroll) || e.ViewportHeightChange == 0) return;
-                Element<ScrollViewer>("TaskListScroll").MaxHeight = Math.Max(210, pageScroll.ViewportHeight * 0.56);
+                SizeTaskList();
                 if (page == DeskPage.Summary) SizeSummaryLayout();
             };
             pageScroll.PreviewMouseWheel += delegate(object sender, MouseWheelEventArgs e) { ContinueScrollAtEdge(pageScroll, e); };
+            Element<ScrollViewer>("TaskListScroll").LayoutUpdated += delegate { SizeTaskList(); };
             Element<DockPanel>("PageHeader").SizeChanged += delegate { if (page == DeskPage.Summary) SizeSummaryLayout(); };
+        }
+
+        private void SizeTaskList()
+        {
+            if (page != DeskPage.Desk) return;
+            var list = Element<ScrollViewer>("TaskListScroll");
+            var content = Element<StackPanel>("PageContent");
+            var card = Element<Border>("TaskCard");
+            var viewport = Element<ScrollViewer>("PageScroll").ViewportHeight;
+            if (viewport <= 0 || !list.IsVisible) return;
+            double top = list.TranslatePoint(new Point(), content).Y + content.Margin.Top;
+            double height = Math.Max(210, viewport - top - content.Margin.Bottom - card.Padding.Bottom - card.BorderThickness.Bottom);
+            if (Math.Abs(list.Height - height) > 1) list.Height = height;
         }
 
         private static void ContinueScrollAtEdge(ScrollViewer page, MouseWheelEventArgs e)
@@ -112,13 +135,24 @@ namespace WorkDesk
         private void RefreshSideCards(DateTime today)
         {
             RefreshFocusPreview(today);
+            Element<Border>("TodaySummaryCard").Visibility = state.Settings.DailyEnabled ? Visibility.Visible : Visibility.Collapsed;
             bool dailySaved = state.FindSummary(today, false) != null;
             Element<TextBlock>("SummaryStatus").Text = dailySaved ? "今日日报已保存。" : "今日日报尚未记录。";
             Element<Button>("TodaySummary").Content = dailySaved ? "查看今日日报  →" : "写今日日报  →";
             var settings = state.Settings;
             string daily = settings.DailyEnabled ? "日报  每天 " + Ui.Clock(settings.DailyMinute) : "日报  已关闭";
             string weekly = settings.WeeklyEnabled ? "周报  " + Weekdays[(int)settings.WeeklyDay] + " " + Ui.Clock(settings.WeeklyMinute) : "周报  已关闭";
-            Element<TextBlock>("ScheduleStatus").Text = daily + "\n" + weekly;
+            string monthly = settings.MonthlyEnabled ? "\n月报  月末 " + Ui.Clock(settings.DailyMinute) : "";
+            string custom = settings.CustomEnabled ? "\n自定义总结  每 " + settings.CustomDays + " 天 " + Ui.Clock(settings.DailyMinute) : "";
+            Element<TextBlock>("ScheduleStatus").Text = daily + "\n" + weekly + monthly + custom;
+        }
+
+        private ReportKind FirstEnabledSummaryKind()
+        {
+            if (state.Settings.DailyEnabled) return ReportKind.Daily;
+            if (state.Settings.WeeklyEnabled) return ReportKind.Weekly;
+            if (state.Settings.MonthlyEnabled) return ReportKind.Monthly;
+            return ReportKind.Custom;
         }
 
         internal bool OpenWorkbench(bool pending)
@@ -132,16 +166,21 @@ namespace WorkDesk
 
         internal bool OpenSummary(DateTime date, bool weekly)
         {
+            return OpenSummary(date, weekly ? ReportKind.Weekly : ReportKind.Daily);
+        }
+
+        internal bool OpenSummary(DateTime date, ReportKind kind)
+        {
             if (taskEditor != null) return false;
-            DateTime period = weekly ? WorkState.WeekStart(date) : date.Date;
-            if (page == DeskPage.Summary && summaryDate == period && summaryWeekly == weekly)
+            DateTime period = state.ReportStart(date, kind);
+            if (page == DeskPage.Summary && summaryDate == period && summaryKind == kind)
             {
                 summaryAnchor = date.Date;
                 return true;
             }
             try
             {
-                var record = state.FindSummary(period, weekly);
+                var record = state.FindSummary(period, kind);
                 if (record != null && String.IsNullOrWhiteSpace(record.Text))
                     throw new System.IO.InvalidDataException("总结正文无效。");
             }
@@ -149,7 +188,8 @@ namespace WorkDesk
             if (!CanLeaveSummary()) return false;
             summaryDate = period;
             summaryAnchor = date.Date;
-            summaryWeekly = weekly;
+            summaryKind = kind;
+            summaryWeekly = kind == ReportKind.Weekly;
             SetPage(DeskPage.Summary, "工作总结", BuildSummaryPage());
             return true;
         }
@@ -326,15 +366,21 @@ namespace WorkDesk
             DockPanel.SetDock(fullScreenButton, Dock.Right);
             tabBar.Children.Add(fullScreenButton);
             var tabs = new StackPanel { Orientation = Orientation.Horizontal };
-            var daily = Ui.Button("日报", delegate { OpenSummary(summaryAnchor, false); }, summaryWeekly ? null : "Quiet");
-            var weekly = Ui.Button("周报", delegate { OpenSummary(summaryAnchor, true); }, summaryWeekly ? "Quiet" : null);
-            daily.Margin = new Thickness(0, 0, 7, 0);
-            tabs.Children.Add(daily);
-            tabs.Children.Add(weekly);
+            foreach (ReportKind kind in Enum.GetValues(typeof(ReportKind)))
+            {
+                if (kind == ReportKind.Daily && !state.Settings.DailyEnabled ||
+                    kind == ReportKind.Weekly && !state.Settings.WeeklyEnabled ||
+                    kind == ReportKind.Monthly && !state.Settings.MonthlyEnabled ||
+                    kind == ReportKind.Custom && !state.Settings.CustomEnabled) continue;
+                var tab = Ui.Button(ReportName(kind), delegate { OpenSummary(summaryAnchor, kind); }, summaryKind == kind ? "Quiet" : null);
+                tab.Margin = new Thickness(0, 0, 7, 0);
+                tabs.Children.Add(tab);
+            }
             tabBar.Children.Add(tabs);
             editorHeader.Children.Add(tabBar);
 
-            var period = Ui.Text(MarkdownExport.SummaryTitle(summaryWeekly, summaryDate), "SectionTitle");
+            var existing = state.FindSummary(summaryDate, summaryKind);
+            var period = Ui.Text(MarkdownExport.SummaryTitle(summaryKind, summaryDate, existing == null ? state.Settings.CustomDays : existing.SpanDays), "SectionTitle");
             period.TextWrapping = TextWrapping.Wrap;
             editorHeader.Children.Add(period);
             var date = new DatePicker {
@@ -345,44 +391,37 @@ namespace WorkDesk
             bool restoringDate = false;
             date.SelectedDateChanged += delegate {
                 if (restoringDate) return;
-                if (!date.SelectedDate.HasValue || !OpenSummary(date.SelectedDate.Value, summaryWeekly))
+                if (!date.SelectedDate.HasValue || !OpenSummary(date.SelectedDate.Value, summaryKind))
                 {
                     restoringDate = true;
                     date.SelectedDate = summaryAnchor;
                     restoringDate = false;
                 }
             };
-            Ui.Label(editorHeader, summaryWeekly ? "选择周内任一天" : "总结日期", date);
+            Ui.Label(editorHeader, summaryKind == ReportKind.Daily ? "总结日期" : summaryKind == ReportKind.Weekly ? "选择周内任一天" : "选择周期内任一天", date);
 
-            var prior = state.FindSummary(summaryDate, summaryWeekly);
+            var prior = state.FindSummary(summaryDate, summaryKind);
             summaryInput = new SummaryEditor(prior, Banner) { Style = Ui.Style("SummarySurface") };
             savedSummary = summaryInput.ReadMarkdown();
-            if (!summaryWeekly && summaryDate == DateTime.Today && String.IsNullOrWhiteSpace(savedSummary))
+            if (summaryKind == ReportKind.Daily && summaryDate == DateTime.Today && String.IsNullOrWhiteSpace(savedSummary))
             {
-                var completed = MarkdownExport.CompletedItems(state.DailyPrefillItems(summaryDate));
+                var items = state.DailyPrefillItems(summaryDate).ToArray();
+                var completed = MarkdownExport.CompletedItems(items);
                 if (completed.Length > 0)
-                    new TextRange(summaryInput.Document.ContentStart, summaryInput.Document.ContentEnd).Text = completed;
+                    summaryInput.ReplaceMarkdown(completed, MarkdownExport.TaskImages(items).ToList());
             }
             var bodyHeader = new DockPanel { Margin = new Thickness(0, 12, 0, 6) };
-            if (!summaryWeekly && summaryDate == DateTime.Today)
+            if (summaryKind == ReportKind.Daily && summaryDate == DateTime.Today)
             {
                 var editor = summaryInput;
                 var fill = Ui.Button("填入今日完成", delegate {
-                    if (summaryWeekly || summaryDate != DateTime.Today || editor.Visibility != Visibility.Visible ||
+                    if (summaryKind != ReportKind.Daily || summaryDate != DateTime.Today || editor.Visibility != Visibility.Visible ||
                         !String.IsNullOrWhiteSpace(editor.ReadMarkdown())) return;
-                    string completed = MarkdownExport.CompletedItems(state.CompletedOn(summaryDate));
+                    var items = state.CompletedOn(summaryDate).ToArray();
+                    string completed = MarkdownExport.CompletedItems(items);
                     if (completed.Length == 0) { Banner("今天还没有完成的事项。"); return; }
                     editor.Focus();
-                    editor.LockCurrentUndoUnit();
-                    editor.BeginChange();
-                    try
-                    {
-                        editor.SelectAll();
-                        editor.Selection.Text = completed;
-                        editor.CaretPosition = editor.Document.ContentEnd;
-                    }
-                    finally { editor.EndChange(); }
-                    editor.LockCurrentUndoUnit();
+                    editor.ReplaceMarkdown(completed, MarkdownExport.TaskImages(items).ToList());
                     Banner("已填入今日完成事项。");
                 }, "Quiet");
                 fill.Padding = new Thickness(9, 5, 9, 5);
@@ -411,7 +450,7 @@ namespace WorkDesk
                 if (String.IsNullOrWhiteSpace(text)) { Banner("请先填写总结正文或粘贴图片。"); return; }
                 try
                 {
-                    CopyMarkdown(MarkdownExport.WithEmbeddedImages(MarkdownExport.Summary(summaryWeekly, summaryDate, text), images),
+                    CopyMarkdown(MarkdownExport.WithEmbeddedImages(MarkdownExport.Summary(summaryKind, summaryDate, text, state.Settings.CustomDays), images),
                         images.Count == 0 ? "已复制 Markdown。" : "已复制带图 Markdown。请在支持内嵌图片的工具中预览。");
                 }
                 catch (Exception ex) { Banner("复制失败：" + ex.Message); }
@@ -420,10 +459,10 @@ namespace WorkDesk
                 var images = new List<SummaryImage>();
                 string text = summaryInput.ReadMarkdown(images);
                 if (String.IsNullOrWhiteSpace(text)) { Banner("请先填写总结正文或粘贴图片。"); return; }
-                string markdown = MarkdownExport.Summary(summaryWeekly, summaryDate, text);
-                ExportFile(SummaryFilename(), ReportFormats, dialog => MarkdownExport.WriteWithImages(store, dialog.FileName, markdown, images));
+                string markdown = MarkdownExport.Summary(summaryKind, summaryDate, text, state.Settings.CustomDays);
+                ExportFile(SummaryFilename(), ReportFormats, dialog => MarkdownExport.WriteWithImages(store, dialog.FileName, markdown, images, state.Appearance.SeparateExportImages));
             });
-            export.ToolTip = "将当前编辑的日报或周报导出为 Markdown、网页或压缩包";
+            export.ToolTip = "将当前编辑的工作总结导出为 Markdown、网页或压缩包";
             foreach (var button in new[] { save, copy, export })
             {
                 button.Margin = new Thickness(0, 0, 6, 5);
@@ -446,7 +485,7 @@ namespace WorkDesk
             DockPanel.SetDock(calendar, Dock.Top);
             history.Children.Add(calendar);
             var historyHeader = new StackPanel();
-            historyHeader.Children.Add(Ui.Text(summaryWeekly ? "周报历史" : "日报历史", "SectionTitle"));
+            historyHeader.Children.Add(Ui.Text(ReportName(summaryKind) + "历史", "SectionTitle"));
             selectExportButton = Ui.Button("勾选导出", delegate { ExportSelectedSummaries(); });
             selectExportButton.HorizontalAlignment = HorizontalAlignment.Left;
             selectExportButton.Padding = new Thickness(9, 5, 9, 5);
@@ -469,17 +508,18 @@ namespace WorkDesk
             if (dialog.ShowDialog() != true) return;
             var reports = dialog.SelectedReports;
             ExportFile("工作总结-" + WorkState.PeriodKey(DateTime.Today, false), ReportFormats,
-                file => MarkdownExport.WriteSummaries(store, file.FileName, reports));
+                file => MarkdownExport.WriteSummaries(store, file.FileName, reports, state.Appearance.SeparateExportImages));
         }
 
-        private string SummaryFilename() { return (summaryWeekly ? "周报-" : "日报-") + WorkState.PeriodKey(summaryDate, summaryWeekly); }
+        private static string ReportName(ReportKind kind) { return kind == ReportKind.Weekly ? "周报" : kind == ReportKind.Monthly ? "月报" : kind == ReportKind.Custom ? "自定义总结" : "日报"; }
+        private string SummaryFilename() { return ReportName(summaryKind) + "-" + WorkState.PeriodKey(summaryDate, false); }
 
         private bool SaveSummary()
         {
             var images = new List<SummaryImage>();
             string value = summaryInput.ReadMarkdown(images);
             bool clear = String.IsNullOrWhiteSpace(value);
-            if (clear && state.FindSummary(summaryDate, summaryWeekly) == null)
+            if (clear && state.FindSummary(summaryDate, summaryKind) == null)
             {
                 Banner("请先填写总结正文或粘贴图片。");
                 summaryInput.Focus();
@@ -487,10 +527,10 @@ namespace WorkDesk
             }
             if (value.Length > 40000) { Banner("总结正文最多可保存 40000 个字符。"); return false; }
             var next = state.Copy();
-            next.SetSummary(summaryDate, summaryWeekly, value, DateTime.UtcNow, images);
+            next.SetSummary(summaryDate, summaryKind, value, DateTime.UtcNow, images);
             if (!Commit(next)) return false;
             savedSummary = value;
-            Banner((summaryWeekly ? "周报" : "日报") + (clear ? "已清除。" : "已保存。"));
+            Banner(ReportName(summaryKind) + (clear ? "已清除。" : "已保存。"));
             RefreshHistory();
             return true;
         }
@@ -500,11 +540,11 @@ namespace WorkDesk
             RefreshReportCalendar();
             selectExportButton.IsEnabled = state.Summaries.Count != 0;
             historyRows.Children.Clear();
-            foreach (var summary in state.Summaries.Where(s => s.Weekly == summaryWeekly).OrderByDescending(s => s.Period))
+            foreach (var summary in state.Summaries.Where(s => s.EffectiveKind == summaryKind).OrderByDescending(s => s.Period))
             {
                 DateTime date = DateTime.ParseExact(summary.Period, "yyyy-MM-dd", CultureInfo.InvariantCulture);
                 bool selected = date == summaryDate;
-                var button = Ui.Button(summary.Period, delegate { OpenSummary(date, summaryWeekly); }, selected ? "Primary" : null);
+                var button = Ui.Button(summary.Period, delegate { OpenSummary(date, summaryKind); }, selected ? "Primary" : null);
                 button.Padding = new Thickness(13, 8, 13, 8);
                 button.Margin = new Thickness(0, 0, 4, 6);
                 button.HorizontalContentAlignment = HorizontalAlignment.Left;
@@ -520,6 +560,9 @@ namespace WorkDesk
         {
             var panels = new StackPanel { HorizontalAlignment = HorizontalAlignment.Stretch };
             panels.Children.Add(BuildThemeCard());
+            var transfer = BuildImportExportCard();
+            transfer.Margin = new Thickness(0, 12, 0, 0);
+            panels.Children.Add(transfer);
             var typography = BuildAppearanceCard();
             typography.Margin = new Thickness(0, 12, 0, 0);
             panels.Children.Add(typography);
@@ -530,10 +573,14 @@ namespace WorkDesk
             archiveSettingsCard.Margin = new Thickness(0, 12, 0, 0);
             panels.Children.Add(archiveSettingsCard);
             var schedules = new StackPanel();
-            schedules.Children.Add(Ui.Text("总结提醒", "SectionTitle"));
+            schedules.Children.Add(Ui.Text("工作总结周期与提醒", "SectionTitle"));
             var settings = state.Settings;
-            var daily = new CheckBox { Content = "每天提醒写日报", IsChecked = settings.DailyEnabled, Style = Ui.Style("FormToggle") };
-            var weekly = new CheckBox { Content = "每周提醒写周报", IsChecked = settings.WeeklyEnabled, Style = Ui.Style("FormToggle") };
+            schedules.Children.Add(Ui.Text("至少开启一种工作总结周期；新安装默认开启日报和周报。", "Hint"));
+            var daily = new CheckBox { Content = "显示日报并每天提醒", IsChecked = settings.DailyEnabled, Style = Ui.Style("FormToggle") };
+            var weekly = new CheckBox { Content = "显示周报并提醒", IsChecked = settings.WeeklyEnabled, Style = Ui.Style("FormToggle") };
+            var monthly = new CheckBox { Content = "显示月报并在每月最后一天提醒", IsChecked = settings.MonthlyEnabled, Style = Ui.Style("FormToggle") };
+            var custom = new CheckBox { Content = "显示自定义周期总结并在周期末提醒", IsChecked = settings.CustomEnabled, Style = Ui.Style("FormToggle") };
+            var customDays = new TextBox { Text = settings.CustomDays > 0 ? settings.CustomDays.ToString(CultureInfo.InvariantCulture) : "10", Width = 75, HorizontalAlignment = HorizontalAlignment.Left };
             var dailyTime = TimeBox(settings.DailyMinute);
             var weeklyTime = TimeBox(settings.WeeklyMinute);
             var weekday = new ComboBox { ItemsSource = Weekdays, SelectedIndex = (int)settings.WeeklyDay, Width = 122, HorizontalAlignment = HorizontalAlignment.Left };
@@ -550,10 +597,23 @@ namespace WorkDesk
             weeklyFields.Children.Add(weekdayField);
             weeklyFields.Children.Add(weeklyTimeField);
             weeklyPanel.Children.Add(weeklyFields);
+            var customPanel = new StackPanel();
+            customPanel.Children.Add(custom);
+            Ui.Label(customPanel, "每隔多少天写一篇（2–3650 天）", customDays);
+            customPanel.Children.Add(Ui.Text(String.IsNullOrEmpty(settings.CustomStart)
+                ? "首次启用当天为周期起点。" : "周期起点：" + settings.CustomStart, "Hint"));
             schedules.Children.Add(Ui.FormGroup(dailyPanel));
             schedules.Children.Add(Ui.FormGroup(weeklyPanel));
-            var save = Ui.Button("保存提醒设置", delegate {
+            schedules.Children.Add(Ui.FormGroup(monthly));
+            schedules.Children.Add(Ui.FormGroup(customPanel));
+            var save = Ui.Button("保存工作总结设置", delegate {
+                if (daily.IsChecked != true && weekly.IsChecked != true && monthly.IsChecked != true && custom.IsChecked != true)
+                {
+                    new DeskPrompt(this, "需要保留工作总结周期", "日报、周报、月报和自定义周期不能全部关闭。请至少开启一种，再保存设置。").ShowDialog();
+                    return;
+                }
                 TimeSpan dayClock, weekClock;
+                int days;
                 bool validDaily = Ui.TryTime(dailyTime.Text, out dayClock);
                 bool validWeekly = Ui.TryTime(weeklyTime.Text, out weekClock);
                 if ((daily.IsChecked == true && !validDaily) || (weekly.IsChecked == true && (!validWeekly || weekday.SelectedIndex < 0)))
@@ -561,15 +621,25 @@ namespace WorkDesk
                     Banner("请输入有效的提醒时间，例如 17:00，并选择周报星期。");
                     return;
                 }
+                if (custom.IsChecked == true && (!Int32.TryParse(customDays.Text, out days) || days < 2 || days > 3650))
+                {
+                    Banner("自定义周期请输入 2 到 3650 天。");
+                    return;
+                }
+                if (!Int32.TryParse(customDays.Text, out days) || days < 2 || days > 3650) days = settings.CustomDays > 0 ? settings.CustomDays : 10;
                 var next = state.Copy();
                 next.Settings = new ReminderSettings {
                     DailyEnabled = daily.IsChecked == true,
                     DailyMinute = validDaily ? (int)dayClock.TotalMinutes : state.Settings.DailyMinute,
                     WeeklyEnabled = weekly.IsChecked == true,
                     WeeklyMinute = validWeekly ? (int)weekClock.TotalMinutes : state.Settings.WeeklyMinute,
-                    WeeklyDay = weekday.SelectedIndex >= 0 ? (DayOfWeek)weekday.SelectedIndex : state.Settings.WeeklyDay
+                    WeeklyDay = weekday.SelectedIndex >= 0 ? (DayOfWeek)weekday.SelectedIndex : state.Settings.WeeklyDay,
+                    MonthlyEnabled = monthly.IsChecked == true,
+                    CustomEnabled = custom.IsChecked == true,
+                    CustomDays = days,
+                    CustomStart = custom.IsChecked == true && String.IsNullOrEmpty(settings.CustomStart) ? WorkState.PeriodKey(DateTime.Today, false) : settings.CustomStart
                 };
-                if (Commit(next)) Banner("提醒设置已保存。");
+                if (Commit(next)) Banner("工作总结设置已保存。");
             }, "Primary");
             save.HorizontalAlignment = HorizontalAlignment.Left;
             save.Margin = new Thickness(0, 15, 0, 0);
@@ -753,19 +823,16 @@ namespace WorkDesk
             catch (Exception ex) { Banner("复制失败：" + ex.Message); }
         }
 
-        private void ExportMarkdown(string filename, string data)
-        {
-            ExportFile(filename, "Markdown 文件 (*.md)|*.md", dialog => MarkdownExport.Write(store, dialog.FileName, data));
-        }
-
         private void ExportPlan(bool copy)
         {
             var now = DateTimeOffset.Now;
             try
             {
                 var markdown = MarkdownExport.Plan(state, now);
-                if (copy) CopyMarkdown(markdown);
-                else ExportMarkdown("事项清单-" + WorkState.PeriodKey(now.Date, false), markdown);
+                var images = MarkdownExport.TaskImages(state.Tasks.Concat(state.ArchivedTasks())).ToArray();
+                if (copy) CopyMarkdown(MarkdownExport.WithEmbeddedImages(markdown, images));
+                else ExportFile("事项清单-" + WorkState.PeriodKey(now.Date, false), ReportFormats,
+                    dialog => MarkdownExport.WriteWithImages(store, dialog.FileName, markdown, images, state.Appearance.SeparateExportImages));
             }
             catch (Exception ex) { Banner("无法读取事项清单：" + ex.Message); }
         }
@@ -776,7 +843,8 @@ namespace WorkDesk
                 "完整数据备份 (*.json)|*.json|" + ReportFormats, dialog => {
                     if (System.IO.Path.GetExtension(dialog.FileName).Equals(".json", StringComparison.OrdinalIgnoreCase)) store.BackUp(dialog.FileName, state);
                     else MarkdownExport.WriteWithImages(store, dialog.FileName, MarkdownExport.Archive(state, DateTimeOffset.Now),
-                        MarkdownExport.ReportImages(state.Summaries));
+                        MarkdownExport.ReportImages(state.Summaries).Concat(MarkdownExport.TaskImages(state.Tasks.Concat(state.ArchivedTasks()))),
+                        state.Appearance.SeparateExportImages);
                 });
         }
 

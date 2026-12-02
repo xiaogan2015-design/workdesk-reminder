@@ -40,7 +40,13 @@ namespace WorkDesk
             if (preview) return;
             PreviewKeyDown += delegate(object sender, KeyEventArgs e) {
                 if (Keyboard.Modifiers != ModifierKeys.Control) return;
-                if (e.Key == Key.B) ToggleMarkdown("**", "**");
+                if (e.Key == Key.C)
+                {
+                    var selectedImage = SelectedImage();
+                    if (selectedImage == null) return;
+                    CopyImage(selectedImage);
+                }
+                else if (e.Key == Key.B) ToggleMarkdown("**", "**");
                 else if (e.Key == Key.I) ToggleMarkdown("*", "*");
                 else if (e.Key == Key.U) ToggleMarkdown("<u>", "</u>");
                 else return;
@@ -232,6 +238,15 @@ namespace WorkDesk
             }
         }
 
+        internal void ReplaceMarkdown(string markdown, List<SummaryImage> images)
+        {
+            LockCurrentUndoUnit();
+            BeginChange();
+            try { Load(markdown, images, false); CaretPosition = Document.ContentEnd; }
+            finally { EndChange(); }
+            LockCurrentUndoUnit();
+        }
+
         private void Load(string markdown, List<SummaryImage> images, bool preview)
         {
             Document.Blocks.Clear();
@@ -340,10 +355,7 @@ namespace WorkDesk
 
             var context = new ContextMenu();
             var copy = new MenuItem { Header = "复制图片" };
-            copy.Click += delegate {
-                try { Clipboard.SetImage(Decode(attachment, 0)); feedback("已复制图片。"); }
-                catch (Exception ex) { feedback("无法复制图片。" + ex.Message); }
-            };
+            copy.Click += delegate { CopyImage(attachment); };
             var remove = new MenuItem { Header = "移除图片" };
             remove.Click += delegate {
                 var parent = figure.Parent as InlineUIContainer;
@@ -352,7 +364,36 @@ namespace WorkDesk
             context.Items.Add(copy);
             if (!IsReadOnly) context.Items.Add(remove);
             figure.ContextMenu = context;
+            figure.PreviewMouseLeftButtonDown += delegate(object sender, MouseButtonEventArgs e) {
+                if (IsReadOnly) return;
+                var inline = figure.Parent as InlineUIContainer;
+                if (inline == null) return;
+                Focus();
+                Selection.Select(inline.ElementStart, inline.ElementEnd);
+                e.Handled = true;
+            };
+            figure.PreviewMouseRightButtonUp += delegate(object sender, MouseButtonEventArgs e) {
+                context.PlacementTarget = figure;
+                context.IsOpen = true;
+                e.Handled = true;
+            };
             return figure;
+        }
+
+        private SummaryImage SelectedImage()
+        {
+            foreach (var paragraph in Document.Blocks.OfType<Paragraph>())
+                foreach (var inline in paragraph.Inlines.OfType<InlineUIContainer>())
+                    if (inline.Tag is SummaryImage && Selection.Start.CompareTo(inline.ElementStart) <= 0 &&
+                        Selection.End.CompareTo(inline.ElementEnd) >= 0)
+                        return (SummaryImage)inline.Tag;
+            return null;
+        }
+
+        private void CopyImage(SummaryImage attachment)
+        {
+            try { Clipboard.SetImage(Decode(attachment, 0)); feedback("已复制图片。"); }
+            catch (Exception ex) { feedback("无法复制图片。" + ex.Message); }
         }
 
         private static BitmapSource Decode(SummaryImage attachment, int width)
