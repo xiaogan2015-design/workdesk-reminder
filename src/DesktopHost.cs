@@ -50,6 +50,7 @@ namespace WorkDesk
         private readonly Forms.NotifyIcon tray;
         private Drawing.Icon icon;
         private readonly Forms.ContextMenuStrip menu;
+        private readonly Drawing.Font menuFont;
         private Drawing.Bitmap openIcon;
         private readonly Drawing.Bitmap exitIcon;
         private readonly DispatcherTimer timer;
@@ -62,9 +63,11 @@ namespace WorkDesk
             this.app = app;
             this.window = window;
             icon = AppearanceIcons.Create(window.State.Appearance, 32);
+            menuFont = new Drawing.Font("Microsoft YaHei UI", Math.Max(16, window.State.Appearance.InterfaceSize), Drawing.GraphicsUnit.Pixel);
             menu = new Forms.ContextMenuStrip {
+                Font = menuFont,
                 Renderer = new TrayMenuRenderer(), Padding = new Forms.Padding(7),
-                ImageScalingSize = new Drawing.Size(16, 16), MinimumSize = new Drawing.Size(152, 0)
+                ImageScalingSize = new Drawing.Size(20, 20), MinimumSize = new Drawing.Size(220, 0)
             };
             openIcon = TrayMenuRenderer.Icon("\uE80F", TrayMenuRenderer.PaletteColor("Accent"));
             exitIcon = TrayMenuRenderer.Icon("\uE8AC", Drawing.ColorTranslator.FromHtml("#9D3E54"));
@@ -98,7 +101,7 @@ namespace WorkDesk
         private void AddTrayItem(string label, Drawing.Image image, string color, EventHandler action)
         {
             var item = new Forms.ToolStripMenuItem(label, image, action) {
-                AutoSize = false, Height = 37, Width = 162, Padding = new Forms.Padding(2),
+                AutoSize = false, Height = 46, Width = 220, Padding = new Forms.Padding(6),
                 ForeColor = Drawing.ColorTranslator.FromHtml(color)
             };
             menu.Items.Add(item);
@@ -190,6 +193,7 @@ namespace WorkDesk
             tray.Visible = false;
             tray.Dispose();
             menu.Dispose();
+            menuFont.Dispose();
             openIcon.Dispose();
             exitIcon.Dispose();
             if (icon != null) icon.Dispose();

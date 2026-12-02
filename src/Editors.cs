@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using System.Windows.Automation;
@@ -159,12 +160,11 @@ namespace WorkDesk
     internal sealed class TaskEditor : Window
     {
         private readonly WorkItem original;
-        private readonly Func<WorkItem, bool> persist;
+        private readonly Func<WorkItem, bool, bool> persist;
+        private readonly CheckBox todayFocus = new CheckBox { Content = "设为今日重点" };
+        private readonly ComboBox quadrant = new ComboBox { ItemsSource = MainWindow.QuadrantLabels };
         private readonly TextBox title = new TextBox { MaxLength = 120 };
-        private readonly TextBox notes = new TextBox {
-            AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 64, MaxHeight = 98,
-            MaxLength = 4000, VerticalScrollBarVisibility = ScrollBarVisibility.Auto
-        };
+        private readonly SummaryEditor notes;
         private readonly CheckBox scheduled = new CheckBox { Content = "设置截止时间" };
         private readonly CheckBox completed = new CheckBox { Content = "记录为已完成" };
         private readonly TextBox lead = new TextBox { Width = 72, MaxLength = 5, HorizontalAlignment = HorizontalAlignment.Left };
@@ -172,7 +172,7 @@ namespace WorkDesk
         private readonly DateTimeInput completedInput;
         private readonly TextBlock error = Ui.Text("", "Hint");
 
-        public TaskEditor(Window owner, WorkItem item, DateTime initialDeadline, Func<WorkItem, bool> persist)
+        public TaskEditor(MainWindow owner, WorkItem item, DateTime initialDeadline, Func<WorkItem, bool, bool> persist)
         {
             original = item ?? new WorkItem();
             this.persist = persist;
@@ -182,15 +182,18 @@ namespace WorkDesk
             Foreground = owner.Foreground;
             Icon = owner.Icon;
             SetResourceReference(BackgroundProperty, "Canvas");
-            ResizeMode = ResizeMode.NoResize;
+            ResizeMode = ResizeMode.CanResizeWithGrip;
             WindowStartupLocation = WindowStartupLocation.CenterOwner;
             ShowInTaskbar = false;
             Width = 520;
+            MinWidth = Math.Min(520, SystemParameters.WorkArea.Width);
+            MinHeight = Math.Min(530, SystemParameters.WorkArea.Height);
             MaxHeight = SystemParameters.WorkArea.Height;
             SizeToContent = SizeToContent.Height;
 
             title.Text = original.Title ?? "";
-            notes.Text = original.Notes ?? "";
+            notes = new SummaryEditor(new WorkSummary { Text = original.Notes ?? "", Images = original.Images },
+                message => error.Text = message) { MinHeight = 100, Height = 160, Style = Ui.Style("SummarySurface") };
             Ui.UseEditorFont(title);
             Ui.UseEditorFont(notes);
             lead.Text = original.LeadMinutes.ToString(CultureInfo.InvariantCulture);
@@ -204,7 +207,22 @@ namespace WorkDesk
             heading.SetResourceReference(TextBlock.FontSizeProperty, "NumberSize");
             form.Children.Add(heading);
             Ui.Label(form, "事项标题", title);
-            Ui.Label(form, "备注（选填）", notes);
+            var detailPanel = new StackPanel();
+            Ui.Label(detailPanel, "事项详情（选填）", notes);
+            ((TextBlock)detailPanel.Children[0]).Margin = new Thickness(0, 0, 0, 8);
+            var imageTools = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
+            imageTools.Children.Add(Ui.Button("插入图片", delegate {
+                var dialog = new Microsoft.Win32.OpenFileDialog { Title = "插入图片", Filter = "图片文件|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff" };
+                if (dialog.ShowDialog(this) == true) notes.InsertImageFile(dialog.FileName);
+            }, "Quiet"));
+            var paste = Ui.Button("粘贴图片", delegate { notes.PasteImage(true); }, "Quiet");
+            paste.Margin = new Thickness(6, 0, 0, 0);
+            imageTools.Children.Add(paste);
+            detailPanel.Children.Add(imageTools);
+            var detailGroup = Ui.FormGroup(detailPanel);
+            detailGroup.BorderThickness = new Thickness(1);
+            detailGroup.SetResourceReference(Border.BorderBrushProperty, "FieldLine");
+            form.Children.Add(detailGroup);
             scheduled.Style = Ui.Style("FormToggle");
             completed.Style = Ui.Style("FormToggle");
             var schedulePanel = new StackPanel();
@@ -225,6 +243,20 @@ namespace WorkDesk
             completedInput.Margin = new Thickness(0, 9, 0, 0);
             completionPanel.Children.Add(completedInput);
             form.Children.Add(Ui.FormGroup(completionPanel));
+            var planning = new StackPanel();
+            planning.Children.Add(Ui.Text("工作规划", "SectionTitle"));
+            var focusItems = owner.State.FocusItems(DateTime.Today);
+            todayFocus.IsChecked = focusItems.Any(task => task.Id == original.Id);
+            todayFocus.IsEnabled = todayFocus.IsChecked == true || focusItems.Length < WorkState.FocusLimit;
+            todayFocus.Style = Ui.Style("FormToggle");
+            todayFocus.Margin = new Thickness(0, 9, 0, 0);
+            AutomationProperties.SetName(todayFocus, "设为今日重点");
+            planning.Children.Add(todayFocus);
+            if (!todayFocus.IsEnabled)
+                planning.Children.Add(Ui.Text("今日重点已满三项，可在工作规划中移除后再加入。", "Hint"));
+            quadrant.SelectedIndex = (int)original.Quadrant;
+            Ui.Label(planning, "四象限分类", quadrant);
+            form.Children.Add(Ui.FormGroup(planning));
 
             Action updateFields = delegate {
                 scheduleFields.Visibility = scheduled.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
@@ -256,8 +288,21 @@ namespace WorkDesk
             form.Children.Add(actions);
             var card = Ui.Card(form);
             card.Margin = new Thickness(13);
-            Content = new ScrollViewer { Content = card, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-            Loaded += delegate { Keyboard.Focus(title); };
+            var scroll = new ScrollViewer { Content = card, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+            Content = scroll;
+            Loaded += delegate {
+                double height = ActualHeight;
+                SizeToContent = SizeToContent.Manual;
+                Height = height;
+                Keyboard.Focus(title);
+            };
+            scroll.LayoutUpdated += delegate {
+                if (!IsLoaded || scroll.ViewportHeight <= 0) return;
+                double otherHeight = form.DesiredSize.Height - notes.DesiredSize.Height + card.Padding.Top + card.Padding.Bottom +
+                    card.BorderThickness.Top + card.BorderThickness.Bottom + card.Margin.Top + card.Margin.Bottom;
+                double height = Math.Max(160, scroll.ViewportHeight - otherHeight);
+                if (Math.Abs(notes.Height - height) > 1) notes.Height = height;
+            };
         }
 
         private void Save(object sender, RoutedEventArgs e)
@@ -291,10 +336,14 @@ namespace WorkDesk
             }
             var result = original.Copy();
             result.Title = name;
-            result.Notes = notes.Text.Trim();
+            var images = new List<SummaryImage>();
+            result.Notes = notes.ReadMarkdown(images).Trim();
+            if (result.Notes.Length > 40000) { error.Text = "事项详情最多可保存 40000 个字符。"; return; }
+            result.Images = images.Count == 0 ? null : images;
             result.SetSchedule(deadline, minutes);
             result.SetCompletion(finished);
-            if (persist(result)) DialogResult = true;
+            result.Quadrant = (TaskQuadrant)quadrant.SelectedIndex;
+            if (persist(result, todayFocus.IsChecked == true)) DialogResult = true;
             else error.Text = "事项未保存。请检查数据文件的访问权限和磁盘空间后重试。";
         }
 
@@ -303,7 +352,7 @@ namespace WorkDesk
             var prompt = new DeskPrompt(this, "删除事项？", "「" + original.Title + "」将从事项清单移除。此操作无法撤销。",
                 confirm: "删除事项");
             if (prompt.ShowDialog() != true) return;
-            if (persist(null)) DialogResult = true;
+            if (persist(null, false)) DialogResult = true;
             else error.Text = "删除未保存。请检查数据文件的访问权限和磁盘空间后重试。";
         }
     }

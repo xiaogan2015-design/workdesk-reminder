@@ -51,6 +51,22 @@ namespace WorkDesk
             var window = new MainWindow(store, store.Load());
             window.Show();
             window.UpdateLayout();
+            Check(new[] { "WindowClose", "WindowMinimize", "WindowMaximize" }.All(name => {
+                var button = (Button)window.Template.FindName(name, window);
+                return button.IsVisible && button.ActualWidth == 64 && button.ActualHeight == 40;
+            }), "The main window has three wider caption buttons.");
+            var maximizeCaption = (Button)window.Template.FindName("WindowMaximize", window);
+            Click(maximizeCaption);
+            window.Dispatcher.Invoke(DispatcherPriority.ApplicationIdle, new Action(delegate { }));
+            Check(window.WindowState == WindowState.Maximized, "The wider maximize button maximizes the window.");
+            window.UpdateLayout();
+            var caption = (FrameworkElement)window.Template.FindName("WindowCaption", window);
+            var workArea = System.Windows.Forms.Screen.FromHandle(new System.Windows.Interop.WindowInteropHelper(window).Handle).WorkingArea;
+            Check(caption.PointToScreen(new Point()).Y >= workArea.Top,
+                "The maximized caption is fully inside the visible work area.");
+            Click(maximizeCaption);
+            window.Dispatcher.Invoke(DispatcherPriority.ApplicationIdle, new Action(delegate { }));
+            Check(window.WindowState == WindowState.Normal, "The caption button restores the window.");
             Check(window.Title == "待办笔记 · WorkDesk" && Descendants<TextBlock>(window).Any(block => block.Text == "待办笔记"),
                 "The window title and sidebar show the current app name.");
             var sidebar = window.Element<Border>("Sidebar");
@@ -60,11 +76,30 @@ namespace WorkDesk
             var rows = window.Element<StackPanel>("TaskRows");
             Check(window.Element<TextBlock>("PendingCount").Text == "0", "An empty dashboard starts at zero.");
             WithEditor(add, editor => {
+                editor.UpdateLayout();
+                var close = (Button)editor.Template.FindName("WindowClose", editor);
+                Check(close.ActualWidth == 64 && close.ActualHeight == 40 &&
+                    ((Button)editor.Template.FindName("WindowMaximize", editor)).IsVisible &&
+                    editor.ResizeMode == ResizeMode.CanResizeWithGrip,
+                    "Task dialogs provide a resize grip and a maximize button.");
+                editor.Width = 540;
+                editor.Height = 600;
+                editor.UpdateLayout();
+                var detailEditor = Find<SummaryEditor>(editor, "事项详情（选填）");
+                double narrowWidth = detailEditor.ActualWidth;
+                double shortHeight = detailEditor.ActualHeight;
+                editor.Width = 800;
+                editor.Height = 1000;
+                editor.UpdateLayout();
+                Check(detailEditor.ActualWidth > narrowWidth + 200 && detailEditor.ActualHeight > shortHeight + 50,
+                    "Resizing a task dialog widens and lengthens the detail editor. " +
+                    narrowWidth + "/" + shortHeight + " -> " + detailEditor.ActualWidth + "/" + detailEditor.ActualHeight +
+                    " window " + editor.ActualHeight);
                 Check(Find<TextBox>(editor, "截止时间").Text == "18:00", "New tasks use the default 18:00 deadline.");
                 Click(Descendants<Button>(editor).Single(b => (string)b.Content == "保存事项"));
                 Check(Descendants<TextBlock>(editor).Any(t => t.Text == "请输入事项标题。"), "Blank titles stay in the editor.");
                 Find<TextBox>(editor, "事项标题").Text = "核对计划";
-                Find<TextBox>(editor, "备注（选填）").Text = "两条说明\n续行";
+                SetBody(Find<SummaryEditor>(editor, "事项详情（选填）"), "两条说明\n续行");
                 var date = Find<DatePicker>(editor, "截止日期");
                 date.ApplyTemplate();
                 Click((Button)date.Template.FindName("PART_Button", date));
@@ -74,6 +109,8 @@ namespace WorkDesk
                 Click(Descendants<Button>(editor).Single(b => (string)b.Content == "保存事项"));
                 Check(Descendants<TextBlock>(editor).Any(t => t.Text.StartsWith("请选择有效的截止")), "Invalid deadlines stay in the editor.");
                 Descendants<CheckBox>(editor).Single(c => (string)c.Content == "设置截止时间").IsChecked = false;
+                Find<CheckBox>(editor, "设为今日重点").IsChecked = true;
+                Find<ComboBox>(editor, "四象限分类").SelectedIndex = (int)TaskQuadrant.Schedule;
                 Click(Descendants<Button>(editor).Single(b => (string)b.Content == "保存事项"));
             });
             Check(window.State.Tasks.Single().Title == "核对计划" && !window.State.Tasks[0].DueUtc.HasValue, "Save creates an unscheduled item.");
@@ -81,6 +118,26 @@ namespace WorkDesk
             Check(((Border)rows.Children[0]).Margin.Bottom > 0 && AutomationProperties.GetItemStatus(rows.Children[0]) == "待处理",
                 "Pending items appear in separate cards with a textual status.");
             Check(store.Load().Tasks.Single().Notes == "两条说明\n续行", "The notes are persisted.");
+            Click(window.Element<Button>("CopyPlan"));
+            var copiedPlan = ReadClipboardText();
+            Check(copiedPlan.Contains("事项标识：" + window.State.Tasks.Single().Id) &&
+                copiedPlan.Contains("四象限：重要不紧急") && copiedPlan.Contains("今日重点：是") &&
+                copiedPlan.Contains("事项详情：两条说明\n    续行"),
+                "Copy List includes the full task details and multiline notes.");
+            Check(store.Load().FocusItems(DateTime.Today).Single().Title == "核对计划" &&
+                store.Load().Tasks.Single().Quadrant == TaskQuadrant.Schedule,
+                "Creating a task saves its focus membership and quadrant together.");
+            WithEditor((Border)rows.Children[0], editor => {
+                Check(Find<CheckBox>(editor, "设为今日重点").IsChecked == true &&
+                    Find<ComboBox>(editor, "四象限分类").SelectedIndex == (int)TaskQuadrant.Schedule,
+                    "Editing a task displays its saved planning settings.");
+                Find<CheckBox>(editor, "设为今日重点").IsChecked = false;
+                Find<ComboBox>(editor, "四象限分类").SelectedIndex = (int)TaskQuadrant.Delegate;
+                Click(Descendants<Button>(editor).Single(b => (string)b.Content == "保存事项"));
+            });
+            Check(store.Load().FocusItems(DateTime.Today).Length == 0 &&
+                store.Load().Tasks.Single().Quadrant == TaskQuadrant.Delegate,
+                "Editing can remove today's focus and update the quadrant.");
 
             var filters = window.Element<WrapPanel>("Filters");
             Click((Button)filters.Children[1]);
@@ -92,12 +149,12 @@ namespace WorkDesk
                 "Completing an item records the current time.");
             Check(window.Element<TextBlock>("PendingCount").Text == "0" && window.Element<TextBlock>("CompletedCount").Text == "1",
                 "Completing an item updates both counts.");
-            Click((Button)filters.Children[3]);
+            Click((Button)filters.Children[(int)TaskFilter.Completed]);
             Check(AutomationProperties.GetItemStatus(rows.Children[0]) == "已完成" &&
                 Descendants<TextBlock>(rows).Any(block => block.Text == "已完成" && block.Foreground == StatusTone.Completed.Text),
                 "Completed cards visibly use the green state label.");
             var prior = DateTime.Today.AddDays(-1);
-            WithEditor(Descendants<Button>(rows).Single(), editor => {
+            WithEditor((Border)rows.Children[0], editor => {
                 Find<DatePicker>(editor, "完成日期").SelectedDate = prior;
                 Find<TextBox>(editor, "完成时间").Text = "15:30";
                 Click(Descendants<Button>(editor).Single(b => (string)b.Content == "保存事项"));
@@ -132,6 +189,212 @@ namespace WorkDesk
             CheckPlanningAndCalendar(store);
             CheckTaskSearch(store);
             CheckWorkspaceAppearance(store);
+            CheckHorizontalScrollbar();
+            CheckTaskDetails(store);
+            CheckContentTransfer(store);
+        }
+
+        private static void CheckContentTransfer(StateStore store)
+        {
+            store.Save(new WorkState());
+            var window = new MainWindow(store, store.Load());
+            window.Show();
+            Click(window.Element<Button>("SettingsNav"));
+            var embedded = Find<CheckBox>(window, "Markdown 图片使用内嵌编码");
+            Check(embedded.IsChecked == true, "Embedded Markdown images are enabled by default.");
+            Exception failure = null;
+            window.Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(delegate {
+                var prompt = Application.Current.Windows.OfType<DeskPrompt>().Single();
+                try
+                {
+                    var text = String.Join(" ", Descendants<TextBlock>(prompt).Select(label => label.Text));
+                    Check(text.Contains("1.33") && text.Contains("ZIP") && text.Contains("复制到剪贴板"),
+                        "The question-mark help explains file size, ZIP, relative images and clipboard behavior.");
+                }
+                catch (Exception ex) { failure = ex; }
+                finally { prompt.Close(); }
+            }));
+            Click(Find<Button>(window, "了解两种图片导出方式"));
+            if (failure != null) throw failure;
+            embedded.IsChecked = false;
+            Click(Descendants<Button>(window).Single(button => button.Content as string == "保存导出设置"));
+            Check(store.Load().Appearance.SeparateExportImages, "The independent-image export preference persists.");
+            var taskState = new WorkState();
+            taskState.Tasks.Add(new WorkItem { Title = "导入事项示例", Notes = "完整详情", Quadrant = TaskQuadrant.DoNow });
+            string taskFile = Path.Combine(store.DataDirectory, "import-tasks.md");
+            MarkdownExport.Write(store, taskFile, MarkdownExport.Plan(taskState, DateTimeOffset.Now));
+            RespondToImport(window, taskFile, true, false);
+            Check(window.State.Tasks.Count == 0 && store.Load().Tasks.Count == 0, "Canceling the import preview keeps state and disk unchanged.");
+            RespondToImport(window, taskFile, true, true);
+            Check(window.State.Tasks.Single().Title == "导入事项示例" && store.Load().Tasks.Single().Quadrant == TaskQuadrant.DoNow,
+                "Confirming task import saves the complete candidate state.");
+            window.ImportContentFile(taskFile, true);
+            Check(store.Load().Tasks.Count == 1 && window.Element<TextBlock>("BannerMessage").Text.Contains("重复跳过 1"),
+                "Importing an existing task reports the duplicate without changing it.");
+            string reportFile = Path.Combine(store.DataDirectory, "import-summary.md");
+            MarkdownExport.Write(store, reportFile, MarkdownExport.Summary(false, DateTime.Today, "导入的日报正文"));
+            RespondToImport(window, reportFile, false, true);
+            Check(store.Load().FindSummary(DateTime.Today, false).Text == "导入的日报正文", "Confirmed summary import persists its date and text.");
+            window.ImportContentFile(reportFile, false);
+            Check(store.Load().Summaries.Count == 1 && window.Element<TextBlock>("BannerMessage").Text.Contains("重复跳过 1"),
+                "Importing an existing report preserves its saved content.");
+            window.Close();
+            var reopened = new MainWindow(store, store.Load());
+            reopened.Show();
+            Click(reopened.Element<Button>("SettingsNav"));
+            Check(Find<CheckBox>(reopened, "Markdown 图片使用内嵌编码").IsChecked == false,
+                "The image export preference survives reopening the application.");
+            reopened.Close();
+        }
+
+        private static void RespondToImport(MainWindow window, string file, bool tasks, bool confirm)
+        {
+            Exception failure = null;
+            window.Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(delegate {
+                var preview = Application.Current.Windows.OfType<Window>().Single(dialog => dialog.Title == (tasks ? "确认导入事项" : "确认导入工作总结"));
+                try { Click(Descendants<Button>(preview).Single(button => button.Content as string == (confirm ? "确认导入" : "取消"))); }
+                catch (Exception ex) { failure = ex; }
+                finally { if (preview.IsVisible) preview.Close(); }
+            }));
+            window.ImportContentFile(file, tasks);
+            if (failure != null) throw failure;
+        }
+
+        private static void CheckHorizontalScrollbar()
+        {
+            var scroll = new ScrollViewer {
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                Content = new Border { Width = 1200, Height = 50 }
+            };
+            var window = new Window { Width = 360, Height = 180, Content = scroll };
+            window.Show();
+            window.UpdateLayout();
+            var bar = (ScrollBar)scroll.Template.FindName("PART_HorizontalScrollBar", scroll);
+            bar.ApplyTemplate();
+            var track = (Track)bar.Template.FindName("PART_Track", bar);
+            track.Thumb.ApplyTemplate();
+            var grip = (Border)track.Thumb.Template.FindName("Grip", track.Thumb);
+            Check(bar.ActualHeight == 14 && grip.Margin == new Thickness(2, 5, 2, 5) && !track.IsDirectionReversed,
+                "Horizontal scrollbars use the matching thin grip and correct direction.");
+            ((RoutedCommand)track.IncreaseRepeatButton.Command).Execute(null, track.IncreaseRepeatButton);
+            window.UpdateLayout();
+            double beforeDrag = scroll.HorizontalOffset;
+            Check(beforeDrag > 0, "Clicking the horizontal track scrolls right.");
+            track.Thumb.RaiseEvent(new DragStartedEventArgs(0, 0) { RoutedEvent = Thumb.DragStartedEvent });
+            track.Thumb.RaiseEvent(new DragDeltaEventArgs(25, 0) { RoutedEvent = Thumb.DragDeltaEvent });
+            track.Thumb.RaiseEvent(new DragCompletedEventArgs(25, 0, false) { RoutedEvent = Thumb.DragCompletedEvent });
+            window.UpdateLayout();
+            Check(scroll.HorizontalOffset > beforeDrag, "Dragging the horizontal thumb scrolls right.");
+            window.Close();
+        }
+
+        private static void CheckTaskDetails(StateStore store)
+        {
+            var state = new WorkState();
+            state.Tasks.Add(new WorkItem { Title = "图文详情事项" });
+            store.Save(state);
+            var window = new MainWindow(store, store.Load());
+            window.Show();
+            var rows = window.Element<StackPanel>("TaskRows");
+            WithEditor((Border)rows.Children[0], editor => {
+                var details = Find<SummaryEditor>(editor, "事项详情（选填）");
+                SetBody(details, "详情第一行\n详情第二行");
+                details.CaretPosition = details.Document.ContentEnd;
+                editor.UpdateLayout();
+                editor.Dispatcher.Invoke(DispatcherPriority.ApplicationIdle, new Action(delegate { }));
+                Clipboard.SetImage(BitmapSource.Create(2, 1, 96, 96, PixelFormats.Bgra32, null,
+                    new byte[] { 160, 80, 40, 255, 20, 50, 200, 255 }, 8));
+                for (int attempt = 0; attempt < 5 && !details.ReadMarkdown().Contains("workdesk-image:"); attempt++)
+                {
+                    if (attempt > 0) System.Threading.Thread.Sleep(100);
+                    Click(Descendants<Button>(editor).Single(button => button.Content as string == "粘贴图片"));
+                }
+                Check(details.ReadMarkdown().Contains("workdesk-image:"),
+                    "Task details accept clipboard images. " + String.Join(" ", Descendants<TextBlock>(editor).Select(label => label.Text)));
+                Click(Descendants<Button>(editor).Single(button => button.Content as string == "保存事项"));
+            });
+            var task = store.Load().Tasks.Single();
+            var attachment = task.Images.Single();
+            byte[] png = attachment.ReadPng();
+            Check(attachment.FileId != null && File.Exists(attachment.ImagePath) &&
+                !File.ReadAllText(store.FilePath).Contains(Convert.ToBase64String(png)),
+                "Task images are saved as separate PNG files.");
+            WithEditor((Border)rows.Children[0], editor => {
+                var details = Find<SummaryEditor>(editor, "事项详情（选填）");
+                var images = new List<SummaryImage>();
+                Check(details.ReadMarkdown(images) == task.Notes && images.Single().ReadPng().SequenceEqual(png),
+                    "Reopening task details preserves both multiline text and image pixels.");
+                SetBody(details, "取消的修改");
+            });
+            Check(store.Load().Tasks.Single().Notes == task.Notes, "Canceling task detail edits preserves saved content.");
+            window.UpdateLayout();
+            window.Dispatcher.Invoke(DispatcherPriority.ApplicationIdle, new Action(delegate { }));
+            Click(window.Element<Button>("CopyPlan"));
+            Check(ReadClipboardText().Contains("data:image/png;base64," + Convert.ToBase64String(png)) &&
+                ReadClipboardText().Contains("详情第二行"), "Copy List embeds complete task details and images.");
+            Descendants<CheckBox>(rows).Single().IsChecked = true;
+            window.OpenSummary(DateTime.Today, false);
+            var summary = Find<SummaryEditor>(window, "总结正文");
+            var summaryImages = new List<SummaryImage>();
+            Check(summary.ReadMarkdown(summaryImages).Contains("详情第一行") &&
+                summaryImages.Single().ReadPng().SequenceEqual(png), "Daily autofill includes task detail text and images.");
+            SetBody(summary, "");
+            Click(Descendants<Button>(window).Single(button => button.Content as string == "填入今日完成"));
+            summaryImages.Clear();
+            Check(summary.ReadMarkdown(summaryImages).Contains("详情第二行") && summaryImages.Count == 1,
+                "Manual daily fill also restores task images.");
+            Click(Descendants<Button>(window).Single(button => button.Content as string == "保存总结"));
+            window.UpdateLayout();
+            window.Dispatcher.Invoke(DispatcherPriority.ApplicationIdle, new Action(delegate { }));
+            Click(Descendants<Button>(window).Single(button => button.Content as string == "复制 Markdown"));
+            Check(ReadClipboardText().Contains("data:image/png;base64," + Convert.ToBase64String(png)),
+                "Copied daily summaries embed images inherited from task details.");
+            window.Close();
+            state = store.Load();
+            var markdown = MarkdownExport.Plan(state, DateTimeOffset.Now);
+            var imagesForExport = MarkdownExport.TaskImages(state.Tasks).ToArray();
+            var markdownFile = Path.Combine(store.DataDirectory, "task-details.md");
+            var htmlFile = Path.Combine(store.DataDirectory, "task-details.html");
+            var zipFile = Path.Combine(store.DataDirectory, "task-details.zip");
+            MarkdownExport.WriteWithImages(store, markdownFile, markdown, imagesForExport);
+            MarkdownExport.WriteWithImages(store, htmlFile, markdown, imagesForExport);
+            MarkdownExport.WriteWithImages(store, zipFile, markdown, imagesForExport);
+            Check(File.ReadAllText(markdownFile).Contains("data:image/png;base64," + Convert.ToBase64String(png)) &&
+                File.ReadAllText(htmlFile).Contains("<img alt=\"截图\" src=\"data:image/png;base64,"),
+                "Markdown and HTML list exports embed task images.");
+            using (var file = File.OpenRead(zipFile))
+            using (var zip = new System.IO.Compression.ZipArchive(file, System.IO.Compression.ZipArchiveMode.Read))
+            {
+                var image = zip.Entries.Single(entry => entry.FullName.EndsWith(".png"));
+                using (var reader = new StreamReader(zip.Entries.Single(entry => entry.FullName.EndsWith(".md")).Open()))
+                    Check(reader.ReadToEnd().Contains("./" + image.FullName),
+                        "ZIP Markdown references the PNG in the same archive.");
+                using (var input = image.Open())
+                using (var output = new MemoryStream())
+                {
+                    input.CopyTo(output);
+                    Check(output.ToArray().SequenceEqual(png), "ZIP list exports preserve task image pixels.");
+                }
+            }
+            state.Tasks.Single().ArchivedUtc = DateTime.UtcNow;
+            store.Save(state);
+            state = store.Load();
+            Check(state.ArchivedTasks().Single().Images.Single().ReadPng().SequenceEqual(png),
+                "Archived tasks retain image attachments.");
+            var backup = new StateStore(Path.Combine(store.DataDirectory, "task-image-backup"));
+            Directory.CreateDirectory(backup.DataDirectory);
+            store.BackUp(backup.FilePath, state);
+            var restored = backup.Load();
+            Check(restored.Tasks.Single().Images.Single().ReadPng().SequenceEqual(png) &&
+                restored.FindSummary(DateTime.Today, false).Images.Single().ReadPng().SequenceEqual(png),
+                "A standalone JSON backup restores images in both tasks and summaries.");
+            backup.Save(restored);
+            WorkState moved;
+            var relocated = backup.Relocate(Path.Combine(store.DataDirectory, "task-image-relocated"), restored, out moved);
+            var movedTask = moved.ArchivedTasks().Single();
+            Check(movedTask.Images.Single().ImagePath.StartsWith(relocated.DataDirectory, StringComparison.OrdinalIgnoreCase) &&
+                movedTask.Images.Single().ReadPng().SequenceEqual(png),
+                "Data directory migration rebinds and verifies archived task image files.");
         }
 
         private static void CheckWorkspaceAppearance(StateStore store)
@@ -142,16 +405,25 @@ namespace WorkDesk
             var window = new MainWindow(store, store.Load()) { Width = 840 };
             var sidebar = window.Element<Border>("Sidebar");
             var card = window.Element<Border>("TaskCard");
-            var schedule = window.Element<Border>("ScheduleCard");
+            var rightCards = window.Element<StackPanel>("RightColumn").Children.Cast<Border>().ToArray();
+            var nav = window.Element<WrapPanel>("NavigationItems");
+            var actions = new[] { "OpenFocus", "TodaySummary", "OpenSettings" }.Select(window.Element<Button>).ToArray();
             var rows = window.Element<StackPanel>("TaskRows");
             var heading = window.Element<ContentControl>("TaskTableHeading");
             var create = window.Element<Button>("NewTask");
             window.Show();
             using (var host = new DesktopHost(Application.Current, window))
             {
+                var trayMenu = (System.Windows.Forms.ContextMenuStrip)typeof(DesktopHost)
+                    .GetField("menu", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).GetValue(host);
+                Check(trayMenu.Font.Size >= 16 && trayMenu.Items.OfType<System.Windows.Forms.ToolStripMenuItem>()
+                    .All(item => item.Height >= 46 && System.Windows.Forms.TextRenderer.MeasureText(item.Text, trayMenu.Font).Width < item.Width - 50),
+                    "The tray menu uses larger text and fits both labels in taller menu items.");
                 Click(window.Element<Button>("SettingsNav"));
                 var palettes = Find<ComboBox>(window, "配色");
                 var layouts = Find<ComboBox>(window, "布局样式");
+                var showNotes = Find<CheckBox>(window, "工作台显示事项详情");
+                Check(showNotes.IsChecked == true, "Existing appearance settings show workbench notes by default.");
                 var apply = Descendants<Button>(window).Single(button => button.Content as string == "应用外观");
                 var colors = new[] { "#6040CB", "#2657BB", "#0B746F", "#34586C", "#986047", "#2E66A2", "#454B4F" };
                 var canvases = new[] { "#F5F5FB", "#F3F7FC", "#F3F8F6", "#F4F9FB", "#FAF8F5", "#FAFCFE", "#FFFFFF" };
@@ -165,17 +437,33 @@ namespace WorkDesk
                     for (int layout = 0; layout < layouts.Items.Count; layout++)
                     {
                         layouts.SelectedIndex = layout;
+                        showNotes.IsChecked = layout % 2 == 1;
                         Click(apply);
                         window.UpdateLayout();
+                        Check(!Descendants<Button>(rows).Any() && ((Border)rows.Children[0]).Focusable &&
+                            AutomationProperties.GetName(rows.Children[0]) == "编辑事项：核对工作台布局",
+                            "Every workbench layout offers a focusable task row without an edit button.");
                         bool top = layout == (int)WorkspaceStyle.TopNav;
                         bool compact = layout == (int)WorkspaceStyle.Compact;
                         var saved = store.Load().Appearance;
+                        var noteLabels = Descendants<TextBlock>(rows).Where(label => label.Text == "备注必须随布局保留").ToArray();
+                        Check(saved.HideTaskNotes == (showNotes.IsChecked != true) &&
+                            noteLabels.Length == (showNotes.IsChecked == true ? 1 : 0) &&
+                            noteLabels.All(label => label.TextWrapping == TextWrapping.NoWrap &&
+                                label.TextTrimming == TextTrimming.CharacterEllipsis) &&
+                            store.Load().Tasks.Single().Notes == "备注必须随布局保留",
+                            "Every layout persists note visibility and displays enabled notes as one truncated line.");
                         Check(((SolidColorBrush)((Grid)window.Content).Background).Color ==
                             (Color)ColorConverter.ConvertFromString(canvases[palette]),
                             "The main window uses the expected canvas for each palette and layout.");
-                        Check(schedule.Background == AppearancePalette.Brush(layout == (int)WorkspaceStyle.Original ? "AccentSoft" : "PanelTint") &&
-                            schedule.BorderThickness == new Thickness(0),
-                            "The summary reminder card uses the theme tint in every palette and layout.");
+                        Check(rightCards.All(rightCard => rightCard.Background == AppearancePalette.Brush("Surface") &&
+                            rightCard.BorderBrush == rightCards[0].BorderBrush && rightCard.BorderThickness == rightCards[0].BorderThickness &&
+                            rightCard.CornerRadius == rightCards[0].CornerRadius && rightCard.Padding == rightCards[0].Padding) &&
+                            actions.All(action => action.Style == actions[0].Style && action.HorizontalAlignment == actions[0].HorizontalAlignment),
+                            "The three workbench cards and their actions match in every palette and layout.");
+                        Check(nav.Children.IndexOf(window.Element<Button>("PlanningNav")) == 1 &&
+                            nav.Children.IndexOf(window.Element<Button>("SummaryNav")) == 2,
+                            "Work planning comes before work summaries in every layout.");
                         Check((int)saved.Palette == palette && (int)saved.Layout == layout && saved.EditorSize == 26 &&
                             AppearancePalette.Brush("Accent").Color == (Color)ColorConverter.ConvertFromString(colors[palette]) &&
                             Grid.GetRow(sidebar) == (top ? 0 : 1) && (heading.Visibility == Visibility.Visible) == compact,
@@ -200,7 +488,7 @@ namespace WorkDesk
                 Check(card.BorderThickness == new Thickness(1) && window.Element<Border>("FocusCard").BorderThickness == new Thickness(0) &&
                     window.Element<Border>("TodaySummaryCard").BorderThickness == new Thickness(0) &&
                     ((Border)rows.Children[0]).BorderThickness == new Thickness(0),
-                    "The task area is outlined and tinted right cards and task rows have no outline.");
+                    "The task area is outlined while the right cards and task rows have no outline.");
                 Check(create.IsVisible && ReferenceEquals(create.Parent, window.Element<DockPanel>("PageHeader")) &&
                     window.Element<Button>("SearchTasks").IsVisible && window.Element<Button>("CopyPlan").IsVisible,
                     "The top navigation layout still exposes the task entry points.");
@@ -215,8 +503,8 @@ namespace WorkDesk
                     AppearancePalette.Brush("NavStrong").Color != Colors.White, "The active item on light navigation uses dark text.");
                 Click(window.Element<Button>("PlanningNav"));
                 Check(window.Element<TextBlock>("PageTitle").Text == "工作规划" &&
-                    Descendants<Button>(window).Any(button => button.Content as string == "四象限"),
-                    "The planning page retains the two planning views in top navigation.");
+                    Descendants<TextBlock>(window).Any(label => label.Text == "四象限"),
+                    "The planning page retains both planning sections in top navigation.");
                 Click(window.Element<Button>("SummaryNav"));
                 Click(Descendants<Button>(window).Single(button => button.Content as string == "全屏"));
                 Check(sidebar.Visibility == Visibility.Collapsed, "Full-screen summaries hide the top navigation.");
@@ -225,6 +513,9 @@ namespace WorkDesk
             }
             window.Close();
             var reopened = new MainWindow(store, store.Load());
+            Check(reopened.State.Appearance.HideTaskNotes &&
+                !Descendants<TextBlock>(reopened.Element<StackPanel>("TaskRows")).Any(label => label.Text == "备注必须随布局保留"),
+                "A reopened window preserves hidden notes.");
             Check(Grid.GetRow(reopened.Element<Border>("Sidebar")) == 0 && reopened.State.Appearance.Palette == ThemeColor.NeutralGray,
                 "A fresh window starts with the saved layout and palette.");
             reopened.Close();
@@ -246,8 +537,8 @@ namespace WorkDesk
             var cells = (Grid)row.Child;
             var check = Descendants<CheckBox>(cells).Single();
             Check(row.BorderThickness == new Thickness(1) && cells.ColumnDefinitions[0].ActualWidth >= check.DesiredSize.Width &&
-                cells.Children.Cast<UIElement>().Select(Grid.GetColumn).OrderBy(i => i).SequenceEqual(new[] { 0, 1, 2, 3, 4 }),
-                "The outlined row fits its checkbox and aligns title, status, deadline and edit in five columns.");
+                cells.Children.Cast<UIElement>().Select(Grid.GetColumn).OrderBy(i => i).SequenceEqual(new[] { 0, 1, 2, 3 }),
+                "The outlined row fits its checkbox and aligns title, status, deadline and edit in four columns.");
             var search = window.Element<Border>("TaskSearchBox");
             var copy = window.Element<Button>("CopyPlan");
             var export = window.Element<Button>("ExportPlan");
@@ -377,7 +668,7 @@ namespace WorkDesk
             Check(persisted.DefaultTaskDeadlineMinute == 0, "Midnight is saved and can be loaded.");
             var reopened = new MainWindow(store, persisted);
             reopened.Show();
-            WithEditor(Find<Button>(reopened.Element<StackPanel>("TaskRows"), "编辑事项：保留原截止时间"), editor => {
+            WithEditor(Find<Border>(reopened.Element<StackPanel>("TaskRows"), "编辑事项：保留原截止时间"), editor => {
                 Check(Find<TextBox>(editor, "截止时间").Text == "12:47" &&
                     Find<DatePicker>(editor, "截止日期").SelectedDate == oldDeadline.Date,
                     "Editing an existing task preserves its saved deadline.");
@@ -399,26 +690,18 @@ namespace WorkDesk
         {
             var window = new MainWindow(store, store.Load());
             window.Show();
+            var saved = File.ReadAllText(store.FilePath);
             Click(window.Element<Button>("HelpButton"));
             var page = window.Element<ContentControl>("OtherPage");
-            var steps = Descendants<CheckBox>(page).ToArray();
-            Check(window.Element<TextBlock>("PageTitle").Text == "帮助" && steps.Length == 6 &&
-                Descendants<TextBlock>(page).Any(block => block.Text == "十个待办处理技巧") &&
-                Descendants<TextBlock>(page).Any(block => block.Text == "研发工作常用的六种清单状态"),
-                "The Help button opens the guide and six interactive checklist steps.");
-            steps[0].IsChecked = true;
-            steps[0].RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-            Check(store.Load().GetDailyChecklist(DateTime.Today)[0] && Descendants<TextBlock>(page).Any(block => block.Text == "1/6"),
-                "Checking a step saves it and updates progress.");
-            window.RefreshClock(DateTimeOffset.Now.AddDays(1));
-            Check(steps.All(step => step.IsChecked == false) && Descendants<TextBlock>(page).Any(block => block.Text == "0/6"),
-                "An open help page resets its display when the local day changes.");
+            var headings = Descendants<TextBlock>(page).Select(block => block.Text).ToArray();
+            Check(window.Element<TextBlock>("PageTitle").Text == "帮助" && headings.Contains("十个待办处理技巧") &&
+                headings.Contains("研发工作常用的六种清单状态") && headings.Contains("每日回顾清单"),
+                "The Help button opens the guide, including the review checklist as text.");
+            Check(!Descendants<CheckBox>(page).Any() && !Descendants<Button>(page).Any(), "The help article is read-only.");
+            window.UpdateLayout();
+            Check(window.Element<ScrollViewer>("PageScroll").ScrollableHeight > 0, "The help article can be scrolled.");
             Click(window.Element<Button>("DeskNav"));
-            Click(window.Element<Button>("HelpButton"));
-            Check(Descendants<CheckBox>(page).First().IsChecked == true, "Reopening Help restores today's saved progress.");
-            Click(Descendants<Button>(page).Single(button => (string)button.Content == "重置清单"));
-            Check(store.Load().GetDailyChecklist(DateTime.Today).All(step => !step) &&
-                Descendants<TextBlock>(page).Any(block => block.Text == "0/6"), "Reset clears and saves today's checklist.");
+            Check(File.ReadAllText(store.FilePath) == saved, "Opening and leaving the help article does not write to user data.");
             window.Close();
         }
 
@@ -609,7 +892,7 @@ namespace WorkDesk
         private static void CheckDeletePrompt(MainWindow window, StateStore store, bool confirm)
         {
             var rows = window.Element<StackPanel>("TaskRows");
-            WithEditor(Find<Button>(rows, "编辑事项：临时事项"), editor => {
+            WithEditor(Find<Border>(rows, "编辑事项：临时事项"), editor => {
                 Exception failure = null;
                 editor.Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(delegate {
                     var prompt = Application.Current.Windows.OfType<DeskPrompt>().SingleOrDefault();
@@ -683,7 +966,7 @@ namespace WorkDesk
                 Check(Find<Button>(page, "恢复归档事项：近期逾期") != null, "Background archiving updates the open archive page.");
                 Click(window.Element<Button>("DeskNav"));
                 Click(window.Element<Button>("CompletedShortcut"));
-                Check(Find<Button>(window.Element<StackPanel>("TaskRows"), "编辑事项：旧已完成") != null,
+                Check(Find<Border>(window.Element<StackPanel>("TaskRows"), "编辑事项：旧已完成") != null,
                     "A restored completed task appears in the completed list.");
             }
             window.Close();
@@ -883,8 +1166,15 @@ namespace WorkDesk
             var list = window.Element<ScrollViewer>("TaskListScroll");
             var rows = window.Element<StackPanel>("TaskRows");
             var tabs = window.Element<WrapPanel>("Filters");
+            Check(tabs.Children.Count == 5 && ((Button)tabs.Children[(int)TaskFilter.CompletedToday]).Content as string == "今日完成",
+                "The task list offers a Today Completed filter.");
+            state.Tasks.Add(new WorkItem { Title = "昨天完成示例", CompletedUtc = DateTime.Today.AddTicks(-1).ToUniversalTime() });
+            Click((Button)tabs.Children[(int)TaskFilter.CompletedToday]);
+            Check(rows.Children.Count == 1 && AutomationProperties.GetItemStatus(tabs.Children[(int)TaskFilter.CompletedToday]) == "已选中",
+                "Today Completed shows only tasks completed on the current local date.");
+            state.Tasks.RemoveAt(state.Tasks.Count - 1);
             Click(window.Element<Button>("CompletedShortcut"));
-            Check(AutomationProperties.GetItemStatus(tabs.Children[3]) == "已选中" && rows.Children.Count == 1 &&
+            Check(AutomationProperties.GetItemStatus(tabs.Children[(int)TaskFilter.Completed]) == "已选中" && rows.Children.Count == 1 &&
                 AutomationProperties.GetItemStatus(rows.Children[0]) == "已完成", "Today Completed navigates to the existing Completed filter.");
             Click(window.Element<Button>("OverdueShortcut"));
             Check(AutomationProperties.GetItemStatus(tabs.Children[2]) == "已选中" && rows.Children.Count == 1 &&
@@ -893,6 +1183,56 @@ namespace WorkDesk
             window.UpdateLayout();
             Check(AutomationProperties.GetItemStatus(tabs.Children[0]) == "已选中" && rows.Children.Count == 31 &&
                 page.VerticalOffset > 0 && list.ScrollableHeight > 0, "The Pending card jumps to a scrollable list of pending tasks.");
+            for (int i = 0; i < 30; i++)
+                state.Tasks.Add(new WorkItem { Title = "已完成滚动示例 " + i, CompletedUtc = now });
+            var card = window.Element<Border>("TaskCard");
+            double pageOffset = page.VerticalOffset;
+            double cardTop = card.TranslatePoint(new Point(), page).Y;
+            double viewportWidth = page.ViewportWidth;
+            foreach (int index in new[] { (int)TaskFilter.Completed, 2, (int)TaskFilter.Completed, 2 })
+            {
+                Click((Button)tabs.Children[index]);
+                window.UpdateLayout();
+                Check(rows.Children.Count == (index == (int)TaskFilter.Completed ? 31 : 1) && (list.ScrollableHeight > 0) == (index == (int)TaskFilter.Completed),
+                    "Completed has an inner scrollbar, while the short overdue list does not need one.");
+                Check(page.VerticalOffset == pageOffset && card.TranslatePoint(new Point(), page).Y == cardTop &&
+                    page.ViewportWidth == viewportWidth, "Switching between long and short filters keeps the workbench in place.");
+            }
+            double normalHeight = window.Height;
+            double normalListHeight = list.ActualHeight;
+            window.Height = normalHeight + 200;
+            window.UpdateLayout();
+            var content = window.Element<StackPanel>("PageContent");
+            double cardBottom = card.TranslatePoint(new Point(0, card.ActualHeight), content).Y + content.Margin.Top;
+            Check(list.ActualHeight > normalListHeight + 150 &&
+                Math.Abs(cardBottom + content.Margin.Bottom - page.ViewportHeight) <= 2,
+                "A taller window expands the task list to the bottom of the available workspace.");
+            window.Height = normalHeight;
+            window.UpdateLayout();
+            Check(Math.Abs(list.ActualHeight - normalListHeight) <= 2,
+                "Shrinking the window restores the available task list height.");
+            Click((Button)tabs.Children[0]);
+            window.UpdateLayout();
+            var scrollbar = (ScrollBar)list.Template.FindName("PART_VerticalScrollBar", list);
+            scrollbar.ApplyTemplate();
+            var track = (Track)scrollbar.Template.FindName("PART_Track", scrollbar);
+            track.Thumb.ApplyTemplate();
+            var grip = (Border)track.Thumb.Template.FindName("Grip", track.Thumb);
+            Check(scrollbar.ActualWidth == 14 && grip.Margin == new Thickness(5, 2, 5, 2) &&
+                grip.Background == AppearancePalette.Brush("Accent") &&
+                VisualTreeHelper.GetChildrenCount(track) == 3,
+                "Vertical scrollbars show a theme-colored thin grip without arrow buttons.");
+            list.ScrollToTop();
+            window.UpdateLayout();
+            ((System.Windows.Input.RoutedCommand)track.IncreaseRepeatButton.Command).Execute(null, track.IncreaseRepeatButton);
+            window.UpdateLayout();
+            Check(list.VerticalOffset > 0, "Clicking the new scrollbar track still scrolls by a page.");
+            double beforeDrag = list.VerticalOffset;
+            track.Thumb.RaiseEvent(new DragStartedEventArgs(0, 0) { RoutedEvent = Thumb.DragStartedEvent });
+            track.Thumb.RaiseEvent(new DragDeltaEventArgs(0, 25) { RoutedEvent = Thumb.DragDeltaEvent });
+            track.Thumb.RaiseEvent(new DragCompletedEventArgs(0, 25, false) { RoutedEvent = Thumb.DragCompletedEvent });
+            window.UpdateLayout();
+            Check(list.VerticalOffset > beforeDrag, "Dragging the new scrollbar thumb moves the task list.");
             list.ScrollToEnd();
             page.ScrollToTop();
             window.UpdateLayout();
@@ -972,7 +1312,7 @@ namespace WorkDesk
             new TextRange(editor.Document.ContentStart, editor.Document.ContentEnd).Text = text;
         }
 
-        private static void WithEditor(Button button, Action<TaskEditor> steps)
+        private static void WithEditor(FrameworkElement button, Action<TaskEditor> steps)
         {
             Exception failure = null;
             button.Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(delegate {
@@ -985,7 +1325,8 @@ namespace WorkDesk
                 catch (Exception ex) { failure = ex; }
                 finally { if (editor != null && editor.IsVisible) editor.Close(); }
             }));
-            Click(button);
+            if (button is Button) Click((Button)button);
+            else button.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left) { RoutedEvent = UIElement.MouseLeftButtonUpEvent });
             if (failure != null) throw new InvalidOperationException("Task editor check failed.", failure);
         }
 
@@ -1001,6 +1342,19 @@ namespace WorkDesk
                 var match = child as T;
                 if (match != null) yield return match;
                 foreach (var nested in Descendants<T>(child)) yield return nested;
+            }
+        }
+
+        private static string ReadClipboardText()
+        {
+            for (int attempt = 0; ; attempt++)
+            {
+                try { return Clipboard.GetText(); }
+                catch (System.Runtime.InteropServices.COMException ex)
+                {
+                    if (ex.ErrorCode != unchecked((int)0x800401D0) || attempt >= 4) throw;
+                    System.Threading.Thread.Sleep(100);
+                }
             }
         }
 
@@ -1037,16 +1391,20 @@ namespace WorkDesk
             Check(popup.IsOpen && VisualText(popup.Child).Any(label => label.Text == "下周安排"),
                 "The themed popup renders the actual task names.");
             picker.IsDropDownOpen = false;
-            for (int i = 0; i < 3; i++) Click(Descendants<Button>(page).Single(button => button.Content as string == "加入今日重点"));
+            for (int i = 0; i < 3; i++) Click(Descendants<Button>(page).First(button => button.Content as string == "加入今日重点"));
             Check(store.Load().FocusItems(today).Select(item => item.Title).SequenceEqual(new[] { "整理发布记录", "补充验收清单", "评审反馈" }) &&
-                !Descendants<Button>(page).Single(button => button.Content as string == "加入今日重点").IsEnabled,
+                !Descendants<Button>(page).First(button => button.Content as string == "加入今日重点").IsEnabled,
                 "The planner saves three ordered focus tasks and disables the fourth selection.");
-            Check(Find<Button>(page, "编辑事项：补充验收清单").Parent == Find<Button>(page, "移出重点：补充验收清单").Parent &&
+            WithEditor(window.Element<Button>("NewTask"), editor => {
+                Check(!Find<CheckBox>(editor, "设为今日重点").IsEnabled,
+                    "A new task cannot exceed the three-item focus limit.");
+            });
+            Check(Find<Button>(((StackPanel)page.Content).Children[0], "编辑事项：补充验收清单").Parent == Find<Button>(page, "移出重点：补充验收清单").Parent &&
                 ((StackPanel)Find<Button>(page, "上移：补充验收清单").Parent).Orientation == Orientation.Horizontal,
                 "Focus row actions share one horizontal group with Edit.");
             Click(Find<Button>(page, "上移：补充验收清单"));
             Check(store.Load().FocusItems(today).First().Title == "补充验收清单", "Focus order is saved when moved.");
-            var completion = Find<CheckBox>(page, "标记完成：补充验收清单");
+            var completion = Find<CheckBox>(((StackPanel)page.Content).Children[0], "标记完成：补充验收清单");
             completion.ApplyTemplate();
             var mark = (UIElement)completion.Template.FindName("Check", completion);
             Check(completion.Focusable && completion.IsTabStop && mark.Visibility == Visibility.Collapsed,
@@ -1058,7 +1416,9 @@ namespace WorkDesk
                 store.Load().FocusItems(today).First().CompletedUtc.HasValue,
                 "The custom checkmark reflects persisted completion and the focused task stays visible.");
             Click(Find<Button>(page, "移出重点：评审反馈"));
-            Click(Descendants<Button>(page).Single(button => button.Content as string == "四象限"));
+            Check(((StackPanel)page.Content).Children.Count == 2 &&
+                !Descendants<Button>(page).Any(button => button.Content as string == "四象限" || button.Content as string == "今日重点"),
+                "Planning shows focus above quadrants on one page without view tabs.");
             Check(Grid.GetColumn(Find<Button>(page, "重要且紧急")) > Grid.GetColumn(Find<Button>(page, "重要不紧急")) &&
                 Grid.GetRow(Find<Button>(page, "重要且紧急")) < Grid.GetRow(Find<Button>(page, "紧急不重要")),
                 "The matrix increases urgency to the right and importance upward.");
@@ -1073,8 +1433,8 @@ namespace WorkDesk
             Find<ComboBox>(page, "分类：下周安排").SelectedIndex = (int)TaskQuadrant.Schedule;
             Click(Find<Button>(page, "重要不紧急"));
             Check(store.Load().Tasks.Single(item => item.Quadrant == TaskQuadrant.Schedule).Title == "下周安排" &&
-                Descendants<ComboBox>(page).Count() == 1, "A task is moved and shown by its saved quadrant.");
-            Click(Descendants<Button>(page).Single(button => button.Content as string == "加入今日重点"));
+                Descendants<ComboBox>(page).Count() == 2, "A task is moved and shown by its saved quadrant.");
+            Click(Descendants<Button>(page).Last(button => button.Content as string == "加入今日重点"));
             Check(store.Load().FocusItems(today).Last().Title == "下周安排", "Quadrant results can become today's focus.");
             Click(window.Element<Button>("DeskNav"));
             Check(Descendants<TextBlock>(window.Element<StackPanel>("FocusPreview")).Any(label => label.Text.Contains("下周安排")) &&

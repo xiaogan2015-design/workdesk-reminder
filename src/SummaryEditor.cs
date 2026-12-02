@@ -232,6 +232,15 @@ namespace WorkDesk
             }
         }
 
+        internal void ReplaceMarkdown(string markdown, List<SummaryImage> images)
+        {
+            LockCurrentUndoUnit();
+            BeginChange();
+            try { Load(markdown, images, false); CaretPosition = Document.ContentEnd; }
+            finally { EndChange(); }
+            LockCurrentUndoUnit();
+        }
+
         private void Load(string markdown, List<SummaryImage> images, bool preview)
         {
             Document.Blocks.Clear();

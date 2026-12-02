@@ -117,6 +117,7 @@ namespace WorkDesk
         {
             var state = Read<WorkState>(path);
             state.Validate();
+            LoadTaskImages(state.Tasks);
             foreach (var summary in state.Summaries)
             {
                 if (summary.BodyId == null)
@@ -147,10 +148,22 @@ namespace WorkDesk
             return body;
         }
 
-        private static List<WorkItem> ReadArchive(string path)
+        private void LoadTaskImages(IEnumerable<WorkItem> tasks)
+        {
+            foreach (var task in tasks)
+                if (task.Images != null)
+                    foreach (var image in task.Images)
+                    {
+                        image.ImagePath = image.FileId == null ? null : ImagePath(image.FileId);
+                        if (image.FileId == null) SummaryImageCodec.RepairLegacy(image);
+                    }
+        }
+
+        private List<WorkItem> ReadArchive(string path)
         {
             var items = Read<List<WorkItem>>(path);
             WorkState.ValidateTasks(items);
+            LoadTaskImages(items);
             if (items.Any(item => !item.ArchivedUtc.HasValue))
                 throw new InvalidDataException("归档文件包含未归档事项。");
             return items;
@@ -182,13 +195,17 @@ namespace WorkDesk
             if (requireExisting && !File.Exists(FilePath) && !File.Exists(FilePath + ".bak"))
                 throw new IOException("数据文件不可用：" + FilePath);
             Directory.CreateDirectory(directory);
-            var disk = state.Copy(false);
+            var disk = state.Copy();
             disk.Version = 2;
+            foreach (var task in disk.Tasks)
+                if (task.Images != null) task.Images = task.Images.Select(SaveImage).ToList();
             disk.ArchiveMonths = SaveArchiveMonths(disk);
             disk.Summaries = disk.Summaries.Select(SaveBody).ToList();
             WriteAtomic(FilePath, FilePath + ".tmp", recovered ? null : FilePath + ".bak", output => Write(output, disk));
             state.Version = disk.Version;
-            state.Tasks = disk.Tasks;
+            var savedTasks = disk.Tasks.ToDictionary(task => task.Id);
+            state.Tasks = state.Tasks.Where(task => !task.ArchivedUtc.HasValue).ToList();
+            foreach (var task in state.Tasks) task.Images = savedTasks[task.Id].Images;
             state.ArchiveMonths = disk.ArchiveMonths;
             state.Summaries = disk.Summaries;
             recovered = false;
@@ -266,9 +283,11 @@ namespace WorkDesk
 
         public void BackUp(string destination, WorkState state)
         {
-            var snapshot = state.Copy(false);
+            var snapshot = state.Copy();
             snapshot.Version = 1;
-            snapshot.Tasks.AddRange(state.ArchivedTasks());
+            snapshot.Tasks.AddRange(state.ArchivedTasks().Select(task => task.Copy()));
+            foreach (var task in snapshot.Tasks)
+                if (task.Images != null) task.Images = task.Images.Select(image => image.ForBackup()).ToList();
             snapshot.ArchiveMonths = null;
             snapshot.Summaries = state.Summaries.Select(summary => new WorkSummary {
                 Weekly = summary.Weekly, Period = summary.Period, UpdatedUtc = summary.UpdatedUtc, Text = summary.Text,
@@ -333,6 +352,9 @@ namespace WorkDesk
             if (File.Exists(FilePath + ".bak")) CopyFile(FilePath + ".bak", target.FilePath + ".bak");
             var check = target.ReadState(target.FilePath);
             WorkState.ValidateTasks(check.Tasks.Concat(check.ArchivedTasks()));
+            foreach (var image in MarkdownExport.TaskImages(check.Tasks.Concat(check.ArchivedTasks())))
+                if (image.FileId != ImageHash(image.ReadPng()))
+                    throw new InvalidDataException("迁移后的事项图片校验未通过：" + image.Id);
             foreach (var report in check.Summaries)
                 if (report.Images != null)
                     foreach (var image in report.Images)
