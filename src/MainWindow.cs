@@ -4,7 +4,9 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Media;
 
 namespace WorkDesk
 {
@@ -78,7 +80,6 @@ namespace WorkDesk
             clockMinute = minute;
             if (page == DeskPage.Desk) RefreshDashboard();
             else Element<TextBlock>("DateLabel").Text = now.ToString("M月d日 dddd", Chinese);
-            if (page == DeskPage.Help && checklistDay != now.Date) RefreshHelpChecklist(now.Date);
             if (page == DeskPage.Planning && planningDay != now.Date) RefreshPlanning(now);
         }
 
@@ -126,7 +127,7 @@ namespace WorkDesk
 
         private void RenderFilters()
         {
-            var labels = new[] { "全部待办", "今日到期", "已逾期", "已完成" };
+            var labels = new[] { "全部待办", "今日到期", "已逾期", "今日完成", "已完成" };
             var filters = Element<WrapPanel>("Filters");
             if (filters.Children.Count == 0)
             {
@@ -202,31 +203,20 @@ namespace WorkDesk
                 else AddTaskCell(table, check, 0);
             }
 
-            var action = archived ? Ui.Button("恢复", delegate { RestoreTask(item.Id); }) : Ui.Button("编辑", delegate { EditTask(item.Id); });
-            action.Margin = new Thickness(8, 0, 0, 0);
-            action.VerticalAlignment = VerticalAlignment.Center;
-            if (outlineRow)
+            if (!dashboard)
             {
-                action.MinWidth = 64;
-                action.SetResourceReference(FontSizeProperty, "BodySize");
-            }
-            AutomationProperties.SetName(action, (archived ? "恢复归档事项：" : "编辑事项：") + item.Title);
-            FrameworkElement trailing = action;
-            if (actions != null)
-            {
-                actions.Children.Add(action);
-                trailing = actions;
-            }
-            if (table == null)
-            {
+                var action = archived ? Ui.Button("恢复", delegate { RestoreTask(item.Id); }) : Ui.Button("编辑", delegate { EditTask(item.Id); });
+                action.Margin = new Thickness(8, 0, 0, 0);
+                action.VerticalAlignment = VerticalAlignment.Center;
+                AutomationProperties.SetName(action, (archived ? "恢复归档事项：" : "编辑事项：") + item.Title);
+                FrameworkElement trailing = action;
+                if (actions != null)
+                {
+                    actions.Children.Add(action);
+                    trailing = actions;
+                }
                 DockPanel.SetDock(trailing, Dock.Right);
                 row.Children.Add(trailing);
-            }
-            else
-            {
-                trailing.HorizontalAlignment = outlineRow ? HorizontalAlignment.Right : HorizontalAlignment.Left;
-                trailing.Margin = new Thickness(0);
-                AddTaskCell(table, trailing, 4);
             }
 
             var details = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
@@ -275,12 +265,13 @@ namespace WorkDesk
                 when.VerticalAlignment = VerticalAlignment.Center;
                 metadata.Children.Add(when);
             }
-            if (!String.IsNullOrWhiteSpace(item.Notes))
+            if (!String.IsNullOrWhiteSpace(item.Notes) && (!dashboard || !state.Appearance.HideTaskNotes))
             {
-                var notes = Ui.Text(item.Notes.Replace('\n', ' ').Replace('\r', ' '), "Hint");
+                string detail = SummaryImage.Reference.Replace(item.Notes, "[图片]");
+                var notes = Ui.Text(detail.Replace('\n', ' ').Replace('\r', ' '), "Hint");
                 notes.TextWrapping = TextWrapping.NoWrap;
                 notes.TextTrimming = TextTrimming.CharacterEllipsis;
-                notes.ToolTip = item.Notes;
+                notes.ToolTip = detail;
                 notes.Margin = new Thickness(0, 3, 0, 0);
                 details.Children.Add(notes);
             }
@@ -309,6 +300,28 @@ namespace WorkDesk
                 card.Child = table;
             }
             AutomationProperties.SetItemStatus(card, tone.Label);
+            if (dashboard)
+            {
+                card.Focusable = true;
+                card.Cursor = Cursors.Hand;
+                if (flat) card.Background = Brushes.Transparent;
+                AutomationProperties.SetName(card, "编辑事项：" + item.Title);
+                card.MouseLeftButtonUp += delegate(object sender, MouseButtonEventArgs e) {
+                    var source = e.OriginalSource as DependencyObject;
+                    while (source != null && source != card)
+                    {
+                        if (source is ButtonBase) return;
+                        source = VisualTreeHelper.GetParent(source);
+                    }
+                    e.Handled = true;
+                    EditTask(item.Id);
+                };
+                card.KeyDown += delegate(object sender, KeyEventArgs e) {
+                    if (e.OriginalSource != card || (e.Key != Key.Enter && e.Key != Key.Space)) return;
+                    e.Handled = true;
+                    EditTask(item.Id);
+                };
+            }
             return card;
         }
 
@@ -349,13 +362,13 @@ namespace WorkDesk
             if (id != null && item == null) return;
             var now = DateTime.Now;
             var initialDeadline = item == null ? state.NextTaskDeadline(now) : now.AddHours(1);
-            var editor = new TaskEditor(this, item, initialDeadline, result => PersistTask(id, result));
+            var editor = new TaskEditor(this, item, initialDeadline, (result, focus) => PersistTask(id, result, focus));
             taskEditor = editor;
             try { editor.ShowDialog(); }
             finally { taskEditor = null; }
         }
 
-        private bool PersistTask(string id, WorkItem result)
+        private bool PersistTask(string id, WorkItem result, bool todayFocus)
         {
             var next = state.Copy();
             if (result == null) next.Tasks.RemoveAll(t => t.Id == id);
@@ -365,9 +378,21 @@ namespace WorkDesk
                 var current = next.Tasks.Find(t => t.Id == id);
                 current.Title = result.Title;
                 current.Notes = result.Notes;
+                current.Images = result.Images;
                 current.SetSchedule(result.DueUtc, result.LeadMinutes);
                 current.SetCompletion(result.CompletedUtc);
+                current.Quadrant = result.Quadrant;
             }
+            var day = DateTime.Today;
+            var focusIds = next.FocusItems(day).Select(item => item.Id).ToList();
+            string taskId = result == null ? id : result.Id;
+            if (result == null || !todayFocus) focusIds.Remove(taskId);
+            else if (!focusIds.Contains(taskId))
+            {
+                if (focusIds.Count >= WorkState.FocusLimit) return false;
+                focusIds.Add(taskId);
+            }
+            next.SetFocus(day, focusIds);
             if (!Commit(next, true)) return false;
             Banner(result == null ? "已删除事项。" : "事项已保存。");
             RefreshTaskViews();

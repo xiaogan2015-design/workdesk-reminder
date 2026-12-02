@@ -29,7 +29,26 @@ namespace WorkDesk
         {
             return String.Join("\n", items
                 .OrderBy(item => item.CompletedUtc)
-                .Select(item => "- [x] " + Escape(Normalize(item.Title).Replace('\n', ' '))));
+                .Select(item => "- [x] " + Escape(Normalize(item.Title).Replace('\n', ' ')) +
+                    (String.IsNullOrWhiteSpace(item.Notes) ? "" : "\n  " + EscapeDetail(Normalize(item.Notes)).Replace("\n", "\n  "))));
+        }
+
+        public static IEnumerable<SummaryImage> TaskImages(IEnumerable<WorkItem> items)
+        {
+            return items.Where(item => item.Images != null).SelectMany(item => item.Images)
+                .GroupBy(image => image.Id).Select(group => group.First());
+        }
+
+        private static string EscapeDetail(string text)
+        {
+            var output = new StringBuilder();
+            int start = 0;
+            foreach (Match match in SummaryImage.Reference.Matches(text))
+            {
+                output.Append(Escape(text.Substring(start, match.Index - start))).Append(match.Value);
+                start = match.Index + match.Length;
+            }
+            return output.Append(Escape(text.Substring(start))).ToString();
         }
 
         public static string Archive(WorkState state, DateTimeOffset now)
@@ -43,13 +62,13 @@ namespace WorkDesk
             return output.ToString();
         }
 
-        public static void WriteSummaries(StateStore store, string file, WorkSummary[] reports)
+        public static void WriteSummaries(StateStore store, string file, WorkSummary[] reports, bool separateImages = false)
         {
             if (reports.Length == 0) return;
             var output = new StringBuilder();
             if (reports.Length > 1) output.Append("# 工作总结\n\n");
             AppendSummaries(output, reports.OrderBy(s => s.Weekly).ThenBy(s => s.Period), reports.Length == 1 ? "#" : "##");
-            WriteWithImages(store, file, output.ToString(), ReportImages(reports));
+            WriteWithImages(store, file, output.ToString(), ReportImages(reports), separateImages);
         }
 
         public static IEnumerable<SummaryImage> ReportImages(IEnumerable<WorkSummary> reports)
@@ -106,13 +125,14 @@ namespace WorkDesk
             });
         }
 
-        public static void WriteWithImages(StateStore store, string file, string data, IEnumerable<SummaryImage> images)
+        public static void WriteWithImages(StateStore store, string file, string data, IEnumerable<SummaryImage> images, bool separateImages = false)
         {
             var attachments = IndexImages(images);
             switch (Path.GetExtension(file).ToLowerInvariant())
             {
                 case ".md":
-                    Write(store, file, WithImageLinks(data, attachments, DataUrl));
+                    if (separateImages && attachments.Count > 0) WriteSeparateMarkdown(store, file, data, attachments);
+                    else Write(store, file, WithImageLinks(data, attachments, DataUrl));
                     break;
                 case ".html":
                     WriteHtml(store, file, data, attachments);
@@ -123,6 +143,21 @@ namespace WorkDesk
                 default:
                     throw new IOException("请使用 .md、.html 或 .zip 扩展名。");
             }
+        }
+
+        private static void WriteSeparateMarkdown(StateStore store, string file, string data, Dictionary<string, SummaryImage> images)
+        {
+            string folder = ImageFolder(images.Keys);
+            string directory = Path.GetDirectoryName(Path.GetFullPath(file));
+            foreach (var image in images.Values)
+            {
+                if (!StateStore.IsFileId(image.Id)) throw new InvalidDataException("图片标识无效。");
+                string target = Path.Combine(directory, folder, image.Id + ".png");
+                byte[] png = image.ReadPng();
+                Directory.CreateDirectory(Path.GetDirectoryName(target));
+                store.WriteExport(target, output => output.Write(png, 0, png.Length));
+            }
+            Write(store, file, WithImageLinks(data, images, image => "./" + folder + "/" + image.Id + ".png"));
         }
 
         private static void WriteZip(StateStore store, string file, string data, Dictionary<string, SummaryImage> images)
@@ -182,6 +217,8 @@ namespace WorkDesk
 
         private static void AppendPlan(StringBuilder output, WorkState state, DateTimeOffset now, string heading)
         {
+            var focus = state.FocusItems(now.Date);
+            var quadrants = new[] { "待判断", "重要且紧急", "重要不紧急", "紧急不重要", "不重要不紧急" };
             foreach (var group in new[] { TaskFilter.Pending, TaskFilter.Completed, TaskFilter.Archived })
             {
                 var items = state.FilterTasks(group, now).ToArray();
@@ -191,18 +228,38 @@ namespace WorkDesk
                 foreach (var item in items)
                 {
                     output.Append(item.CompletedUtc.HasValue ? "- [x] " : "- [ ] ").Append(Escape(Normalize(item.Title).Replace('\n', ' '))).Append('\n');
+                    output.Append("  - 事项标识：").Append(item.Id).Append('\n');
+                    output.Append("  - 状态：").Append(item.CompletedUtc.HasValue ? "已完成" : "待处理").Append('\n');
+                    int focusIndex = Array.FindIndex(focus, task => task.Id == item.Id);
+                    output.Append("  - 今日重点：").Append(focusIndex >= 0 ? "是" : "否")
+                        .Append("（").Append(WorkState.PeriodKey(now.Date, false)).Append("）").Append('\n');
+                    if (focusIndex >= 0) output.Append("  - 今日重点顺序：").Append(focusIndex + 1).Append('\n');
+                    output.Append("  - 四象限：").Append(quadrants[(int)item.Quadrant]).Append('\n');
+                    output.Append("  - 提前提醒分钟数：").Append(item.LeadMinutes.ToString(CultureInfo.InvariantCulture)).Append('\n');
+                    output.Append("  - 已提醒：").Append(item.ReminderShown ? "是" : "否").Append('\n');
+                    output.Append("  - 暂停自动归档：").Append(item.AutoArchivePaused ? "是" : "否").Append('\n');
                     if (item.DueUtc.HasValue)
+                    {
                         output.Append("  - 截止时间：").Append(LocalTime(item.DueUtc.Value, "yyyy-MM-dd HH:mm")).Append('\n');
+                        output.Append("  - 截止时间 UTC：").Append(item.DueUtc.Value.ToString("o", CultureInfo.InvariantCulture)).Append('\n');
+                    }
+                    else output.Append("  - 截止时间：无\n");
                     if (item.CompletedUtc.HasValue)
+                    {
                         output.Append("  - 完成时间：").Append(LocalTime(item.CompletedUtc.Value, "yyyy-MM-dd HH:mm:ss")).Append('\n');
+                        output.Append("  - 完成时间 UTC：").Append(item.CompletedUtc.Value.ToString("o", CultureInfo.InvariantCulture)).Append('\n');
+                    }
                     if (item.ArchivedUtc.HasValue)
+                    {
                         output.Append("  - 归档时间：").Append(LocalTime(item.ArchivedUtc.Value, "yyyy-MM-dd HH:mm:ss")).Append('\n');
+                        output.Append("  - 归档时间 UTC：").Append(item.ArchivedUtc.Value.ToString("o", CultureInfo.InvariantCulture)).Append('\n');
+                    }
                     if (!String.IsNullOrWhiteSpace(item.Notes))
                     {
-                        output.Append("  - 备注：");
+                        output.Append("  - 事项详情：");
                         string[] lines = Normalize(item.Notes).Split('\n');
-                        output.Append(Escape(lines[0])).Append('\n');
-                        foreach (string line in lines.Skip(1)) output.Append("    ").Append(Escape(line)).Append('\n');
+                        output.Append(EscapeDetail(lines[0])).Append('\n');
+                        foreach (string line in lines.Skip(1)) output.Append("    ").Append(EscapeDetail(line)).Append('\n');
                     }
                 }
                 if (items.Length == 0) output.Append("暂无事项。\n");

@@ -42,6 +42,19 @@ internal static class StateChecks
         Check(state.FilterTasks(TaskFilter.Pending, now).SequenceEqual(new[] { overdue, upcoming, unscheduled }), "Pending order");
         Check(state.FilterTasks(TaskFilter.Today, now).Single() == upcoming, "Today's local date filter");
         Check(state.FilterTasks(TaskFilter.Overdue, now).Single() == overdue, "Overdue filter");
+        var completions = new WorkState();
+        var midnight = today.Date.ToUniversalTime();
+        var firstToday = new WorkItem { Title = "当天零点", CompletedUtc = midnight };
+        var latestToday = new WorkItem { Title = "当天完成", CompletedUtc = now.UtcDateTime };
+        completions.Tasks.AddRange(new[] {
+            firstToday, latestToday,
+            new WorkItem { Title = "昨天完成", CompletedUtc = midnight.AddTicks(-1) },
+            new WorkItem { Title = "明天完成", CompletedUtc = today.Date.AddDays(1).ToUniversalTime() },
+            new WorkItem { Title = "已归档完成", CompletedUtc = now.UtcDateTime, ArchivedUtc = now.UtcDateTime },
+            new WorkItem { Title = "尚未完成" }
+        });
+        Check(completions.FilterTasks(TaskFilter.CompletedToday, now).SequenceEqual(new[] { latestToday, firstToday }),
+            "Today's completions use local midnight boundaries, exclude archived tasks, and sort newest first.");
         Check(state.CollectReminders(now.AddSeconds(-1)).Tasks.Single() == overdue, "Task trigger before its boundary");
         Check(!state.CollectReminders(now.AddSeconds(-1)).Daily, "Daily trigger before its boundary");
         Check(!state.CollectReminders(now.AddDays(1)).Weekly, "Weekly trigger on scheduled weekday only");
@@ -81,6 +94,21 @@ internal static class StateChecks
         state.Tasks.Single(t => t.Id == unscheduled.Id).SetCompletion(now.UtcDateTime);
         string plan = MarkdownExport.Plan(state, now);
         Check(plan.Contains("- [ ] 复核发布清单") && plan.Contains("- [x] 整理 \\[资料\\]") && plan.Contains("完成时间："), "Markdown plan preserves status, times, and literal titles");
+        firstToday.Notes = "完整备注 [保留]\n第二行详情";
+        firstToday.Quadrant = TaskQuadrant.Schedule;
+        firstToday.LeadMinutes = 45;
+        firstToday.ReminderShown = true;
+        firstToday.AutoArchivePaused = true;
+        completions.SetFocus(now.Date, new[] { firstToday.Id });
+        string detailedPlan = MarkdownExport.Plan(completions, now);
+        Check(detailedPlan.Contains("事项标识：" + firstToday.Id) &&
+            detailedPlan.Contains("今日重点：是（2026-11-27）") && detailedPlan.Contains("今日重点顺序：1") &&
+            detailedPlan.Contains("四象限：重要不紧急") && detailedPlan.Contains("提前提醒分钟数：45") &&
+            detailedPlan.Contains("已提醒：是") && detailedPlan.Contains("暂停自动归档：是") &&
+            detailedPlan.Contains("截止时间：无") &&
+            detailedPlan.Contains("完成时间 UTC：" + midnight.ToString("o")) &&
+            detailedPlan.Contains("事项详情：完整备注 \\[保留\\]\n    第二行详情"),
+            "Detailed plans preserve identity, planning, reminder settings, precise times and full multiline notes.");
         string formatted = "    保留 Markdown 缩进\r\n\r\n- 工作事项";
         string dailyMarkdown = MarkdownExport.Summary(false, today, formatted);
         Check(dailyMarkdown.Contains("日报 · 2026-11-27\n\n    保留 Markdown 缩进\n\n- 工作事项"), "Individual Markdown preserves formatting");
@@ -142,6 +170,8 @@ internal static class StateChecks
             unknown.Normalize();
             Check(unknown.Palette == ThemeColor.ClassicPurple && unknown.Layout == WorkspaceStyle.Original,
                 "Unknown appearance settings fall back to the originals.");
+            MarkdownExport.Write(store, markdownFile, detailedPlan);
+            Check(File.ReadAllText(markdownFile) == detailedPlan, "Exported task lists retain every detailed field.");
             MarkdownExport.Write(store, markdownFile, archive);
             Check(File.ReadAllText(markdownFile) == archive, "Markdown file preserves Chinese text and line breaks");
             state.SetSummary(today, false, image.Marker, now.UtcDateTime, new System.Collections.Generic.List<SummaryImage> { image });
@@ -210,7 +240,8 @@ internal static class StateChecks
             catch (IOException) { Check(store.Load().Tasks.Count == 3, "Export cannot replace the live state file"); }
             CheckTaskArchiving(store, backup, now);
             CheckStorageAndBackups(folder, image, today);
-            CheckDailyChecklist(store, backup, today);
+            CheckLegacyChecklistData(store, backup, today);
+            CheckContentImport(folder, image);
         }
         finally
         {
@@ -230,20 +261,120 @@ internal static class StateChecks
         Console.WriteLine("Passed {0} state and reminder checks.", assertions);
     }
 
-    private static void CheckDailyChecklist(StateStore store, StateStore backup, DateTime today)
+    private static void CheckContentImport(string parent, SummaryImage image)
     {
-        var state = store.Load();
-        var steps = state.GetDailyChecklist(today);
-        Check(steps.Length == 6 && !steps.Any(step => step), "Existing data starts with an empty daily checklist.");
-        var next = state.Copy();
-        steps[1] = true;
-        next.SetDailyChecklist(today, steps);
-        steps[1] = false;
-        Check(next.GetDailyChecklist(today)[1] && !state.GetDailyChecklist(today)[1], "A staged checklist update leaves the current state and caller array independent.");
+        string folder = Path.Combine(parent, "content-import");
+        Directory.CreateDirectory(folder);
+        var store = new StateStore(Path.Combine(folder, "data"));
+        var now = DateTimeOffset.Now;
+        var task = new WorkItem {
+            Title = "事项 [完整] \\ 标题", Notes = "第一行 [原文]\n  保留缩进\n" + image.Marker,
+            Images = new System.Collections.Generic.List<SummaryImage> { image },
+            DueUtc = now.UtcDateTime.AddMinutes(30), LeadMinutes = 45, ReminderShown = true,
+            AutoArchivePaused = true, Quadrant = TaskQuadrant.Schedule
+        };
+        var completed = new WorkItem { Title = "已完成", CompletedUtc = now.UtcDateTime.AddTicks(-1234) };
+        var archived = new WorkItem { Title = "已归档", ArchivedUtc = now.UtcDateTime.AddDays(-1) };
+        var source = new WorkState();
+        source.Tasks.AddRange(new[] { task, completed, archived });
+        source.SetFocus(now.Date, new[] { task.Id });
+        source.SetSummary(now.Date, false, "日报正文\n" + image.Marker, now.UtcDateTime, task.Images);
+        source.SetSummary(now.Date, true, "周报正文\n" + image.Marker, now.UtcDateTime, task.Images);
+        string plan = MarkdownExport.Plan(source, now);
+        foreach (string mode in new[] { "embedded.md", "separate.md", "packed.zip" })
+        {
+            string file = Path.Combine(folder, mode);
+            MarkdownExport.WriteWithImages(store, file, plan, task.Images, mode == "separate.md");
+            var imported = ContentImport.Read(file, true);
+            var merged = imported.Merge(new WorkState(), true);
+            var actual = merged.Tasks.Single(item => item.Id == task.Id);
+            Check(imported.Added == 3 && imported.MissingImages == 0 && actual.Title == task.Title &&
+                actual.Notes.Replace(actual.Images.Single().Marker, image.Marker) == task.Notes &&
+                actual.DueUtc == task.DueUtc && actual.LeadMinutes == 45 && actual.ReminderShown && actual.AutoArchivePaused &&
+                actual.Quadrant == task.Quadrant && RgbAndAlpha(actual.Images.Single()).SequenceEqual(RgbAndAlpha(image)),
+                "All list export modes import exact task metadata, escaped text and image pixels.");
+            Check(merged.Tasks.Single(item => item.Id == completed.Id).CompletedUtc == completed.CompletedUtc &&
+                merged.Tasks.Single(item => item.Id == archived.Id).ArchivedUtc == archived.ArchivedUtc &&
+                merged.FocusItems(now.Date).Single().Id == task.Id,
+                "Import preserves precise completion/archive times and today's focus.");
+            store.Save(merged);
+            Check(store.Load().Tasks.Single(item => item.Id == task.Id).Images.Single().ReadPng().Length > 0 &&
+                store.Load().ArchivedTasks().Single().Id == archived.Id,
+                "Imported task images and archive status survive saving and reopening.");
+            var duplicate = ContentImport.Read(file, true);
+            duplicate.Merge(merged, true);
+            Check(duplicate.Added == 0 && duplicate.Duplicates == 3, "Reimporting a list skips existing task identifiers.");
+            if (mode == "separate.md") Check(!File.ReadAllText(file).Contains("base64,"), "Independent-image Markdown contains relative paths instead of encoded pixels.");
+        }
+        foreach (string mode in new[] { "reports-embedded.md", "reports-separate.md", "reports.zip" })
+        {
+            string file = Path.Combine(folder, mode);
+            MarkdownExport.WriteSummaries(store, file, source.Summaries.ToArray(), mode == "reports-separate.md");
+            var imported = ContentImport.Read(file, false);
+            var merged = imported.Merge(new WorkState(), false);
+            Check(imported.Added == 2 && merged.Summaries.Count == 2 && imported.MissingImages == 0 &&
+                merged.Summaries.All(summary => RgbAndAlpha(summary.Images.Single()).SequenceEqual(RgbAndAlpha(image))),
+                "Both daily and weekly summaries import images from embedded, separate and ZIP exports.");
+            imported.Merge(merged, false);
+            Check(imported.Added == 0 && imported.Duplicates == 2, "Existing report periods are preserved when importing duplicates.");
+            store.Save(merged);
+            Check(store.Load().Summaries.All(summary => summary.Images.Single().ReadPng().Length > 0),
+                "Imported summary images survive saving and reopening.");
+        }
+        string rootImage = Path.Combine(folder, "picture.png");
+        File.WriteAllBytes(rootImage, image.ReadPng());
+        string mixedFile = Path.Combine(folder, "mixed.md");
+        File.WriteAllText(mixedFile, "# 日报 · " + WorkState.PeriodKey(now.Date, false) + "\n\n正文\n![a](picture.png)\n" +
+            "![b](data:image/png;base64," + image.Png + ")\n![c](missing.png)\n![d](../outside.png)\n![e](https://example.com/image.png)\n![f](data:image/png;base64,AAAA)");
+        var mixed = ContentImport.Read(mixedFile, false);
+        Check(mixed.Summaries.Single().Images.Count == 2 && mixed.MissingImages == 4 && mixed.Summaries.Single().Text.Contains("正文"),
+            "Mixed image forms import together, while missing, external, traversing and corrupt images are skipped.");
+        File.WriteAllBytes(Path.Combine(folder, "picture (1).png"), image.ReadPng());
+        string wrapped = image.Png.Insert(image.Png.Length / 2, "\n");
+        File.WriteAllText(mixedFile, "# 日报 · " + WorkState.PeriodKey(now.Date, false) + "\n\n![a](<picture (1).png>)\n![b](data:image/png;base64," + wrapped + ")");
+        mixed = ContentImport.Read(mixedFile, false);
+        Check(mixed.MissingImages == 0 && mixed.Summaries.Single().Images.Count == 2,
+            "Image import handles angle-bracket filenames with spaces and parentheses, and wrapped Base64.");
+        File.WriteAllText(mixedFile, "# 日报 · " + WorkState.PeriodKey(now.Date, false) + "\n\n![a](missing.png)");
+        mixed = ContentImport.Read(mixedFile, false);
+        mixed.Merge(new WorkState(), false);
+        Check(mixed.Added == 0 && mixed.MissingImages == 1,
+            "An image-only report with a missing image reports the skip without creating an invalid empty report.");
+        string nestedZip = Path.Combine(folder, "nested.zip");
+        using (var output = File.Create(nestedZip))
+        using (var zip = new ZipArchive(output, ZipArchiveMode.Create))
+        {
+            using (var writer = new StreamWriter(zip.CreateEntry("nested/report.md").Open()))
+                writer.Write("# 日报 · " + WorkState.PeriodKey(now.Date, false) + "\n\n正文\n![a](pictures/test.png)\n![b](picture.png)");
+            using (var outputImage = zip.CreateEntry("nested/pictures/test.png").Open())
+            {
+                byte[] png = image.ReadPng();
+                outputImage.Write(png, 0, png.Length);
+            }
+        }
+        var nested = ContentImport.Read(nestedZip, false);
+        Check(nested.Summaries.Single().Images.Count == 2 && nested.MissingImages == 0,
+            "ZIP import resolves nested internal image paths and falls back to files beside the ZIP.");
+        string badTime = Path.Combine(folder, "bad-time.md");
+        File.WriteAllText(badTime, "# 事项清单\n\n- [ ] 时间无效\n  - 截止时间 UTC：invalid\n");
+        try { ContentImport.Read(badTime, true); throw new Exception("Invalid task times must fail."); }
+        catch (InvalidDataException) { Check(true, "Invalid task metadata fails before state changes."); }
+    }
+
+    private static void CheckLegacyChecklistData(StateStore store, StateStore backup, DateTime today)
+    {
+        string date = "\"DailyChecklistDate\":\"" + WorkState.PeriodKey(today, false) + "\"";
+        const string steps = "\"DailyChecklistSteps\":[true,false,false,false,false,false]";
+        string json = File.ReadAllText(store.FilePath);
+        File.WriteAllText(store.FilePath, json.Insert(json.IndexOf('{') + 1, date + "," + steps + ","));
+        var next = store.Load().Copy();
         store.Save(next);
         store.BackUp(backup.FilePath, next);
-        Check(store.Load().GetDailyChecklist(today)[1] && backup.Load().GetDailyChecklist(today)[1], "The local state and JSON backup retain daily checklist progress.");
-        Check(!store.Load().GetDailyChecklist(today.AddDays(1)).Any(step => step), "A new local date starts a new checklist.");
+        foreach (var path in new[] { store.FilePath, backup.FilePath })
+        {
+            var saved = File.ReadAllText(path);
+            Check(saved.Contains(date) && saved.Contains(steps), "An upgrade preserves previously saved checklist data in local state and backups.");
+        }
     }
 
     private static void CheckTaskArchiving(StateStore store, StateStore backup, DateTimeOffset now)

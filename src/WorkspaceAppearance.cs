@@ -20,15 +20,23 @@ namespace WorkDesk
             var palette = new ComboBox { Width = 160, ItemsSource = AppearancePalette.Names, SelectedIndex = (int)state.Appearance.Palette };
             var layout = new ComboBox { Width = 160, ItemsSource = LayoutNames, SelectedIndex = (int)state.Appearance.Layout };
             content.Children.Add(AppearanceGroup("配色", "布局样式", palette, layout));
+            var notes = new CheckBox {
+                Content = "工作台显示事项详情", IsChecked = !state.Appearance.HideTaskNotes,
+                Style = Ui.Style("FormToggle"), Margin = new Thickness(0, 12, 0, 0)
+            };
+            System.Windows.Automation.AutomationProperties.SetName(notes, "工作台显示事项详情");
+            content.Children.Add(notes);
+            content.Children.Add(Ui.Text("事项详情只显示一行，超长部分以省略号显示。", "Hint"));
             var save = Ui.Button("应用外观", delegate {
                 var next = state.Copy();
                 next.Appearance = state.Appearance.Copy();
                 next.Appearance.Palette = (ThemeColor)palette.SelectedIndex;
                 next.Appearance.Layout = (WorkspaceStyle)layout.SelectedIndex;
+                next.Appearance.HideTaskNotes = notes.IsChecked != true;
                 if (!Commit(next)) return;
                 ApplyWorkspaceAppearance();
                 RefreshDashboard();
-                Banner("配色和布局已保存并应用。");
+                Banner("界面外观已保存并应用。");
             }, "Primary");
             save.HorizontalAlignment = HorizontalAlignment.Left;
             save.Margin = new Thickness(0, 13, 0, 0);
@@ -68,9 +76,6 @@ namespace WorkDesk
             Element<Border>("LocalBadge").Visibility = top || compact || lines ? Visibility.Collapsed : Visibility.Visible;
             var nav = Element<WrapPanel>("NavigationItems");
             nav.Orientation = top ? Orientation.Horizontal : Orientation.Vertical;
-            var summaryNav = Element<Button>("SummaryNav");
-            nav.Children.Remove(summaryNav);
-            nav.Children.Insert(lines ? 1 : 2, summaryNav);
             for (int i = 0; i < nav.Children.Count; i++)
             {
                 var button = (Button)nav.Children[i];
@@ -78,8 +83,7 @@ namespace WorkDesk
                 var label = (TextBlock)content.Children[1];
                 label.SetResourceReference(TextBlock.FontSizeProperty, lines ? "LargeBodySize" : "BodySize");
                 content.Children.RemoveAt(0);
-                int glyphIndex = button == summaryNav ? 2 : button.Name == "PlanningNav" ? 1 : i;
-                var icon = AppearanceIcons.NavigationGlyph(glyphIndex, style);
+                var icon = AppearanceIcons.NavigationGlyph(i, style);
                 icon.Margin = new Thickness(0, 0, compact ? 0 : 9, 0);
                 content.Children.Insert(0, icon);
                 label.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
@@ -166,7 +170,7 @@ namespace WorkDesk
             ConfigureMetric("CompletedShortcut", style);
 
             var tasks = Element<Border>("TaskCard");
-            foreach (string name in new[] { "TaskListTitle", "FocusTitle", "SummaryTitle" })
+            foreach (string name in new[] { "TaskListTitle", "FocusTitle", "SummaryTitle", "ScheduleTitle" })
                 Element<TextBlock>(name).SetResourceReference(TextBlock.FontSizeProperty, lines ? "NumberSize" : "SectionSize");
             Element<Grid>("TaskToolbar").Margin = new Thickness(0, 0, 0, lines ? 18 : 12);
             Element<WrapPanel>("Filters").Margin = new Thickness(0, 0, 0, lines ? 18 : 11);
@@ -180,29 +184,24 @@ namespace WorkDesk
             foreach (string name in new[] { "FocusCard", "TodaySummaryCard", "ScheduleCard" })
             {
                 var card = Element<Border>(name);
-                bool tinted = top || cards || name == "ScheduleCard" || original && name == "TodaySummaryCard";
-                card.SetResourceReference(Border.BackgroundProperty, tinted ? (original ? "AccentSoft" : "PanelTint") : "Surface");
-                card.BorderThickness = tinted || !hero ? new Thickness(0) : new Thickness(1);
+                card.BorderThickness = hero ? new Thickness(1) : top ? new Thickness(0) : new Thickness(0, 0, 0, 1);
                 card.CornerRadius = new CornerRadius(hero || top ? 14 : 0);
                 card.Padding = top || cards ? new Thickness(20, 17, 20, 17) :
                     lines ? new Thickness(20) : !hero ? new Thickness(9, 12, 9, 12) : new Thickness(15);
-                card.Margin = name == "ScheduleCard" ? new Thickness(0, top || cards ? 15 : 10, 0, 0) :
-                    name == "FocusCard" ? new Thickness(0, 0, 0, top || cards ? 15 : 10) : new Thickness(0);
-                if (!hero && !top && name != "ScheduleCard") card.BorderThickness = new Thickness(0, 0, 0, 1);
+                card.Margin = new Thickness(0, 0, 0, name == "ScheduleCard" ? 0 : top || cards ? 15 : 10);
             }
-            foreach (string name in new[] { "FocusGlyph", "SummaryGlyph", "FocusRule", "SummaryRule" })
+            foreach (string name in new[] { "FocusGlyph", "SummaryGlyph", "ScheduleGlyph", "FocusRule", "SummaryRule", "ScheduleRule" })
                 Element<FrameworkElement>(name).Visibility = lines ? Visibility.Visible : Visibility.Collapsed;
-            foreach (string name in new[] { "OpenFocus", "TodaySummary" })
+            foreach (string name in new[] { "OpenFocus", "TodaySummary", "OpenSettings" })
             {
                 var action = Element<Button>(name);
                 action.HorizontalAlignment = lines ? HorizontalAlignment.Stretch : HorizontalAlignment.Left;
                 action.Style = lines ? (Style)FindResource(typeof(Button)) : Ui.Style("Quiet");
-                action.ClearValue(BackgroundProperty);
-                if (!lines && !top && !cards && name == "TodaySummary") action.SetResourceReference(BackgroundProperty, "Surface");
             }
-            Element<StackPanel>("FocusPreview").Margin = lines ? new Thickness(0, 16, 0, 12) : new Thickness(0, 5, 0, 9);
-            Element<TextBlock>("SummaryStatus").Margin = lines ? new Thickness(0, 16, 0, 12) : new Thickness(0, 5, 0, 10);
-            Element<TextBlock>("SummaryStatus").SetResourceReference(TextBlock.FontSizeProperty, lines ? "LargeBodySize" : "SmallSize");
+            foreach (string name in new[] { "FocusPreview", "SummaryStatus", "ScheduleStatus" })
+                Element<FrameworkElement>(name).Margin = lines ? new Thickness(0, 16, 0, 12) : new Thickness(0, 5, 0, 10);
+            foreach (string name in new[] { "SummaryStatus", "ScheduleStatus" })
+                Element<TextBlock>(name).SetResourceReference(TextBlock.FontSizeProperty, lines ? "LargeBodySize" : "SmallSize");
             UpdateTaskTableHeading();
             UpdateWorkspaceColumns();
             SizeTaskToolbar();
@@ -340,7 +339,6 @@ namespace WorkDesk
                 Width = lines ? new GridLength(0.9, GridUnitType.Star) : new GridLength(113 + size * 3),
                 MaxWidth = lines ? 142 + size * 3 : Double.PositiveInfinity
             });
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(39 + size * 2) });
             return grid;
         }
 
@@ -356,10 +354,10 @@ namespace WorkDesk
             bool compact = state.Appearance.Layout == WorkspaceStyle.Compact;
             heading.Visibility = compact ? Visibility.Visible : Visibility.Collapsed;
             Element<ScrollViewer>("TaskListScroll").VerticalScrollBarVisibility = compact ? ScrollBarVisibility.Visible : ScrollBarVisibility.Auto;
-            heading.Margin = new Thickness(0, 0, compact ? SystemParameters.VerticalScrollBarWidth : 0, 0);
+            heading.Margin = new Thickness(0, 0, compact ? 14 : 0, 0);
             if (!compact) return;
             var grid = TaskTableGrid();
-            var labels = new[] { "事项", "状态", "时间", "操作" };
+            var labels = new[] { "事项", "状态", "时间" };
             for (int i = 0; i < labels.Length; i++) AddTaskCell(grid, Ui.Text(labels[i], "Hint"), i + 1);
             var strip = new Border { Child = grid, Padding = new Thickness(8, 6, 8, 6), CornerRadius = new CornerRadius(5),
                 Margin = new Thickness(0, 0, 0, 4) };

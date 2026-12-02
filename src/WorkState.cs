@@ -11,6 +11,7 @@ namespace WorkDesk
 {
     internal enum TaskQuadrant { Unclassified, DoNow, Schedule, Delegate, Reduce }
 
+
     [DataContract]
     internal sealed class WorkItem
     {
@@ -18,6 +19,7 @@ namespace WorkDesk
         [DataMember] public string Id = Guid.NewGuid().ToString("N");
         [DataMember] public string Title;
         [DataMember] public string Notes;
+        [DataMember(EmitDefaultValue = false)] public List<SummaryImage> Images;
         [DataMember] public DateTime? DueUtc;
         [DataMember] public int LeadMinutes = 30;
         [DataMember] public DateTime? CompletedUtc;
@@ -26,7 +28,12 @@ namespace WorkDesk
         [DataMember(EmitDefaultValue = false)] public bool AutoArchivePaused;
         [DataMember(EmitDefaultValue = false)] public TaskQuadrant Quadrant;
 
-        public WorkItem Copy() { return (WorkItem)MemberwiseClone(); }
+        public WorkItem Copy()
+        {
+            var copy = (WorkItem)MemberwiseClone();
+            if (Images != null) copy.Images = new List<SummaryImage>(Images);
+            return copy;
+        }
 
         public void SetSchedule(DateTime? dueUtc, int leadMinutes)
         {
@@ -210,6 +217,8 @@ namespace WorkDesk
         [DataMember] public int EditorSize = DefaultSize;
         [DataMember(EmitDefaultValue = false)] public ThemeColor Palette;
         [DataMember(EmitDefaultValue = false)] public WorkspaceStyle Layout;
+        [DataMember(EmitDefaultValue = false)] public bool HideTaskNotes = false;
+        [DataMember(EmitDefaultValue = false)] public bool SeparateExportImages = false;
 
         public AppearanceSettings Copy() { return (AppearanceSettings)MemberwiseClone(); }
 
@@ -222,7 +231,7 @@ namespace WorkDesk
         }
     }
 
-    internal enum TaskFilter { Pending, Today, Overdue, Completed, Archived }
+    internal enum TaskFilter { Pending, Today, Overdue, CompletedToday, Completed, Archived }
 
     internal sealed class ReminderBatch
     {
@@ -234,10 +243,8 @@ namespace WorkDesk
     }
 
     [DataContract]
-    internal sealed class WorkState
+    internal sealed class WorkState : IExtensibleDataObject
     {
-        public const int DailyChecklistLength = 6;
-
         [DataMember] public int Version = 1;
         [DataMember] public List<WorkItem> Tasks = new List<WorkItem>();
         [DataMember] public List<WorkSummary> Summaries = new List<WorkSummary>();
@@ -253,8 +260,7 @@ namespace WorkDesk
         [DataMember(EmitDefaultValue = false)] private Dictionary<string, DateTime> dailyClearedCompletions;
         [DataMember(EmitDefaultValue = false)] private string FocusDate;
         [DataMember(EmitDefaultValue = false)] private string[] FocusIds;
-        [DataMember(EmitDefaultValue = false)] private string DailyChecklistDate;
-        [DataMember(EmitDefaultValue = false)] private bool[] DailyChecklistSteps;
+        public ExtensionDataObject ExtensionData { get; set; }
 
         internal int DefaultTaskDeadlineMinute { get { return NewTaskDeadlineMinute ?? 18 * 60; } }
 
@@ -274,20 +280,6 @@ namespace WorkDesk
         public static string PeriodKey(DateTime date, bool weekly)
         {
             return (weekly ? WeekStart(date) : date.Date).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-        }
-
-        public bool[] GetDailyChecklist(DateTime date)
-        {
-            if (DailyChecklistDate != PeriodKey(date, false) || DailyChecklistSteps == null || DailyChecklistSteps.Length != DailyChecklistLength)
-                return new bool[DailyChecklistLength];
-            return (bool[])DailyChecklistSteps.Clone();
-        }
-
-        public void SetDailyChecklist(DateTime date, bool[] steps)
-        {
-            if (steps.Length != DailyChecklistLength) throw new ArgumentException("Unexpected daily checklist length.", "steps");
-            DailyChecklistDate = PeriodKey(date, false);
-            DailyChecklistSteps = (bool[])steps.Clone();
         }
 
         public WorkSummary FindSummary(DateTime date, bool weekly)
@@ -351,8 +343,10 @@ namespace WorkDesk
             if (filter == TaskFilter.Archived)
                 return Tasks.Where(t => t.ArchivedUtc.HasValue).Concat(ArchivedTasks()).OrderByDescending(t => t.ArchivedUtc);
             var active = Tasks.Where(t => !t.ArchivedUtc.HasValue);
-            if (filter == TaskFilter.Completed)
-                return active.Where(t => t.CompletedUtc.HasValue).OrderByDescending(t => t.CompletedUtc);
+            if (filter == TaskFilter.Completed || filter == TaskFilter.CompletedToday)
+                return active.Where(t => t.CompletedUtc.HasValue &&
+                    (filter != TaskFilter.CompletedToday || t.CompletedUtc.Value.ToLocalTime().Date == now.Date))
+                    .OrderByDescending(t => t.CompletedUtc);
             var pending = active.Where(t => !t.CompletedUtc.HasValue);
             if (filter == TaskFilter.Today)
                 pending = pending.Where(t => t.DueUtc.HasValue && t.DueUtc.Value.ToLocalTime().Date == now.Date);
@@ -483,6 +477,14 @@ namespace WorkDesk
                     String.IsNullOrWhiteSpace(item.Title) || item.LeadMinutes < 0 || item.LeadMinutes > WorkItem.MaxLead)
                     throw new InvalidDataException("Invalid WorkDesk task.");
                 if (!Enum.IsDefined(typeof(TaskQuadrant), item.Quadrant)) item.Quadrant = TaskQuadrant.Unclassified;
+                if (item.Images != null)
+                {
+                    var imageIds = new HashSet<string>();
+                    foreach (var image in item.Images)
+                        if (image == null || !image.IsValid(true) || !imageIds.Add(image.Id) ||
+                            item.Notes == null || !item.Notes.Contains(image.Marker))
+                            throw new InvalidDataException("Invalid WorkDesk task image.");
+                }
             }
         }
     }

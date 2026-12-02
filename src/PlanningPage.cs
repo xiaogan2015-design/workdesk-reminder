@@ -11,7 +11,7 @@ namespace WorkDesk
 {
     internal sealed partial class MainWindow
     {
-        private static readonly string[] QuadrantLabels = {
+        internal static readonly string[] QuadrantLabels = {
             "待判断", "重要且紧急", "重要不紧急", "紧急不重要", "不重要不紧急"
         };
         private static readonly string[] QuadrantActions = { "", "先处理", "安排时间", "协商转交", "酌情删减" };
@@ -25,13 +25,11 @@ namespace WorkDesk
 
         private StackPanel planningBody;
         private DateTime planningDay;
-        private bool showQuadrants;
         private TaskQuadrant quadrantFilter;
 
-        private void OpenPlanning(bool showFocus)
+        private void OpenPlanning()
         {
             if (taskEditor != null || !CanLeaveSummary()) return;
-            if (showFocus) showQuadrants = false;
             if (page != DeskPage.Planning)
             {
                 planningBody = new StackPanel();
@@ -44,13 +42,10 @@ namespace WorkDesk
         {
             planningDay = now.Date;
             planningBody.Children.Clear();
-            var tabs = new WrapPanel { Margin = new Thickness(0, 0, 0, 12) };
-            var focus = Ui.Button("今日重点", delegate { showQuadrants = false; RefreshPlanning(DateTimeOffset.Now); }, showQuadrants ? null : "Quiet");
-            focus.Margin = new Thickness(0, 0, 8, 0);
-            tabs.Children.Add(focus);
-            tabs.Children.Add(Ui.Button("四象限", delegate { showQuadrants = true; RefreshPlanning(DateTimeOffset.Now); }, showQuadrants ? "Quiet" : null));
-            planningBody.Children.Add(tabs);
-            planningBody.Children.Add(showQuadrants ? BuildQuadrantPlanner(now) : BuildFocusPlanner(now));
+            var focus = BuildFocusPlanner(now);
+            focus.Margin = new Thickness(0, 0, 0, 14);
+            planningBody.Children.Add(focus);
+            planningBody.Children.Add(BuildQuadrantPlanner(now));
         }
 
         private void RefreshFocusPreview(DateTime day)
