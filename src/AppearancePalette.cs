@@ -54,7 +54,6 @@ namespace WorkDesk
             Put(resources, "Line", line);
             Put(resources, "Accent", palette.Accent);
             Put(resources, "AccentSoft", palette.Soft);
-            Put(resources, "PanelTint", Mix(surface, palette.Soft, neutral ? .83 : .66));
             Put(resources, "AccentInk", purple ? ColorOf("#492A9E") : Mix(palette.Accent, ink, .26));
             Put(resources, "FieldSurface", purple ? ColorOf("#FCFBFF") : Mix(Colors.White, palette.Soft, .25));
             Put(resources, "FieldLine", purple ? ColorOf("#DDD6EC") : Mix(Colors.White, palette.Accent, .30));
