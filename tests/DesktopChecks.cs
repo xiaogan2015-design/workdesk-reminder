@@ -789,7 +789,7 @@ namespace WorkDesk
                 Click(window.Element<Button>("SettingsNav"));
                 var palettes = Find<ComboBox>(window, "配色");
                 var layouts = Find<ComboBox>(window, "布局样式");
-                var showNotes = Find<CheckBox>(window, "工作台显示事项详情");
+                var showNotes = Find<CheckBox>(window, "事项列表显示事项详情");
                 var doubleClickCreate = Descendants<CheckBox>(window).Single(box => box.Content as string == "双击清单空白处新建事项");
                 Check(showNotes.IsChecked == true, "Existing appearance settings show workbench notes by default.");
                 Check(doubleClickCreate.IsChecked == true, "Double-clicking list whitespace creates a task by default.");
@@ -1944,7 +1944,8 @@ namespace WorkDesk
             var first = new DateTime(today.Year, today.Month, 1);
             var other = first == today ? first.AddDays(1) : first;
             var state = new WorkState { Appearance = new AppearanceSettings { Palette = ThemeColor.SkyBlue, Layout = WorkspaceStyle.TopNav } };
-            foreach (var name in new[] { "整理发布记录", "补充验收清单", "评审反馈", "下周安排" }) state.Tasks.Add(new WorkItem { Title = name });
+            foreach (var name in new[] { "整理发布记录", "补充验收清单", "评审反馈", "下周安排" })
+                state.Tasks.Add(new WorkItem { Title = name, Notes = name == "整理发布记录" ? "规划中的详情" : "" });
             state.SetSummary(today, false, "今日记录", DateTime.UtcNow);
             state.SetSummary(other, false, "另一篇日报", DateTime.UtcNow);
             state.SetSummary(today, true, "本周记录", DateTime.UtcNow);
@@ -1970,6 +1971,8 @@ namespace WorkDesk
                 "The themed popup renders the actual task names.");
             picker.IsDropDownOpen = false;
             for (int i = 0; i < 3; i++) Click(Descendants<Button>(page).First(button => button.Content as string == "加入今日重点"));
+            Check(Descendants<TextBlock>(page).Count(label => label.Text == "规划中的详情") == 2,
+                "Focus and quadrant rows show task details when the appearance setting is enabled.");
             Check(store.Load().FocusItems(today).Select(item => item.Title).SequenceEqual(new[] { "整理发布记录", "补充验收清单", "评审反馈" }) &&
                 !Descendants<Button>(page).First(button => button.Content as string == "加入今日重点").IsEnabled,
                 "The planner saves three ordered focus tasks and disables the fourth selection.");
@@ -2008,12 +2011,26 @@ namespace WorkDesk
                 "The two filled arrowheads sit on the center axes and their directions are accessible.");
             Check(Find<Button>(page, "编辑事项：下周安排").Parent == Find<ComboBox>(page, "分类：下周安排").Parent,
                 "Quadrant assignment shares the task row with Edit.");
+            var quadrantRow = (Grid)((StackPanel)Find<Button>(page, "编辑事项：下周安排").Parent).Parent;
+            Check(quadrantRow.ColumnDefinitions.Count == 5 &&
+                quadrantRow.Children.OfType<StackPanel>().Any(column => Grid.GetColumn(column) == 1 &&
+                    Descendants<TextBlock>(column).Any(label => label.Text == "下周安排")) &&
+                Grid.GetColumn((StackPanel)Find<ComboBox>(quadrantRow, "分类：下周安排").Parent) == 4,
+                "Quadrant rows keep the title, status, time and actions on one line.");
             Find<ComboBox>(page, "分类：下周安排").SelectedIndex = (int)TaskQuadrant.Schedule;
             Click(Find<Button>(page, "重要不紧急"));
             Check(store.Load().Tasks.Single(item => item.Quadrant == TaskQuadrant.Schedule).Title == "下周安排" &&
                 Descendants<ComboBox>(page).Count() == 2, "A task is moved and shown by its saved quadrant.");
             Click(Descendants<Button>(page).Last(button => button.Content as string == "加入今日重点"));
             Check(store.Load().FocusItems(today).Last().Title == "下周安排", "Quadrant results can become today's focus.");
+            Click(window.Element<Button>("SettingsNav"));
+            var showPlanningNotes = Find<CheckBox>(window, "事项列表显示事项详情");
+            showPlanningNotes.IsChecked = false;
+            Click(Descendants<Button>(window).Single(button => button.Content as string == "应用外观"));
+            Click(window.Element<Button>("PlanningNav"));
+            Check(store.Load().Appearance.HideTaskNotes &&
+                !Descendants<TextBlock>(page).Any(label => label.Text == "规划中的详情"),
+                "Disabling task details hides them in both focus and quadrant rows.");
             Click(window.Element<Button>("DeskNav"));
             Check(Descendants<TextBlock>(window.Element<StackPanel>("FocusPreview")).Any(label => label.Text.Contains("下周安排")) &&
                 store.Load().FocusItems(today.AddDays(1)).Length == 0, "The workbench previews the current date focus only.");

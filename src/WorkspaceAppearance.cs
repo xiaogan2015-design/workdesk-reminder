@@ -21,12 +21,12 @@ namespace WorkDesk
             var layout = new ComboBox { Width = 160, ItemsSource = LayoutNames, SelectedIndex = (int)state.Appearance.Layout };
             content.Children.Add(AppearanceGroup("配色", "布局样式", palette, layout));
             var notes = new CheckBox {
-                Content = "工作台显示事项详情", IsChecked = !state.Appearance.HideTaskNotes,
+                Content = "事项列表显示事项详情", IsChecked = !state.Appearance.HideTaskNotes,
                 Style = Ui.Style("FormToggle"), Margin = new Thickness(0, 12, 0, 0)
             };
-            System.Windows.Automation.AutomationProperties.SetName(notes, "工作台显示事项详情");
+            System.Windows.Automation.AutomationProperties.SetName(notes, "事项列表显示事项详情");
             content.Children.Add(notes);
-            content.Children.Add(Ui.Text("事项详情只显示一行，超长部分以省略号显示。", "Hint"));
+            content.Children.Add(Ui.Text("适用于工作台、今日重点和四象限；只显示一行，超长部分以省略号显示。", "Hint"));
             var doubleClickCreate = new CheckBox {
                 Content = "双击清单空白处新建事项", IsChecked = !state.Appearance.DisableDoubleClickCreate,
                 Style = Ui.Style("FormToggle"), Margin = new Thickness(0, 12, 0, 0)

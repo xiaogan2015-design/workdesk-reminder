@@ -202,7 +202,8 @@ namespace WorkDesk
         }
 
         private Border TaskRow(WorkItem item, DateTimeOffset now, StackPanel actions = null, bool dashboard = false, bool insideGroup = false,
-            bool nested = false, Button subtaskToggle = null, string relationship = null, bool showBranches = false, bool singleLine = false)
+            bool nested = false, Button subtaskToggle = null, string relationship = null, bool showBranches = false, bool singleLine = false,
+            bool planning = false)
         {
             StatusTone tone = item.CompletedUtc.HasValue ? StatusTone.Completed :
                 item.IsOverdue(now.UtcDateTime) ? StatusTone.Overdue :
@@ -346,7 +347,7 @@ namespace WorkDesk
                 when.VerticalAlignment = VerticalAlignment.Center;
                 metadata.Children.Add(when);
             }
-            if (!String.IsNullOrWhiteSpace(item.Notes) && (!dashboard || !state.Appearance.HideTaskNotes))
+            if (!String.IsNullOrWhiteSpace(item.Notes) && (!(dashboard || planning) || !state.Appearance.HideTaskNotes))
             {
                 string detail = SummaryImage.Reference.Replace(item.Notes, "[图片]");
                 var notes = Ui.Text(detail.Replace('\n', ' ').Replace('\r', ' '), "Hint");

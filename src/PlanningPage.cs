@@ -105,7 +105,7 @@ namespace WorkDesk
                 if (i > 0) actions.Children.Add(FocusAction("上移", item, -1));
                 if (i + 1 < selected.Length) actions.Children.Add(FocusAction("下移", item, 1));
                 actions.Children.Add(FocusAction("移出重点", item, 0));
-                panel.Children.Add(TaskRow(item, now, actions, singleLine: true));
+                panel.Children.Add(TaskRow(item, now, actions, singleLine: true, planning: true));
             }
             return WorkspacePanel(panel);
         }
@@ -180,7 +180,7 @@ namespace WorkDesk
                 add.IsEnabled = !alreadyFocused && focus.Length < state.FocusLimit;
                 if (!alreadyFocused && !add.IsEnabled) add.ToolTip = "今日重点已满 " + state.FocusLimit + " 项。";
                 controls.Children.Add(add);
-                panel.Children.Add(TaskRow(item, now, controls));
+                panel.Children.Add(TaskRow(item, now, controls, singleLine: true, planning: true));
             }
             return WorkspacePanel(panel);
         }
