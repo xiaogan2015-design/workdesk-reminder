@@ -569,6 +569,9 @@ namespace WorkDesk
             var taskDefaults = BuildTaskDefaultsCard();
             taskDefaults.Margin = new Thickness(0, 12, 0, 0);
             panels.Children.Add(taskDefaults);
+            var focusSettings = BuildFocusSettingsCard();
+            focusSettings.Margin = new Thickness(0, 12, 0, 0);
+            panels.Children.Add(focusSettings);
             var taskGroups = BuildTaskGroupsCard();
             taskGroups.Margin = new Thickness(0, 12, 0, 0);
             panels.Children.Add(taskGroups);
@@ -708,6 +711,42 @@ namespace WorkDesk
                 if (!Commit(next)) return;
                 deadline.Text = Ui.Clock(next.DefaultTaskDeadlineMinute);
                 Banner("新建事项的默认截止时间已保存。");
+            }, "Primary");
+            save.HorizontalAlignment = HorizontalAlignment.Left;
+            save.Margin = new Thickness(0, 13, 0, 0);
+            panel.Children.Add(save);
+            return Ui.Card(panel);
+        }
+
+        private Border BuildFocusSettingsCard()
+        {
+            var panel = new StackPanel();
+            panel.Children.Add(Ui.Text("今日重点", "SectionTitle"));
+            var limitBox = new TextBox { Text = state.FocusLimit.ToString(CultureInfo.InvariantCulture),
+                Width = 82, MaxLength = 2, HorizontalAlignment = HorizontalAlignment.Left };
+            Ui.Label(panel, "最多选择几项（1–20）", limitBox);
+            AutomationProperties.SetName(limitBox, "今日重点最多数量");
+            var hint = Ui.Text("默认最多 3 项。调低数量前，请先从工作规划中移出多余的今日重点。", "Hint");
+            hint.Margin = new Thickness(0, 6, 0, 0);
+            panel.Children.Add(hint);
+            var save = Ui.Button("保存今日重点设置", delegate {
+                int limit;
+                if (!Int32.TryParse(limitBox.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out limit) ||
+                    limit < 1 || limit > WorkState.MaxFocusLimit)
+                {
+                    Banner("今日重点最多数量请输入 1 到 " + WorkState.MaxFocusLimit + " 之间的整数。");
+                    limitBox.Focus();
+                    return;
+                }
+                int selected = state.FocusItems(DateTime.Today).Length;
+                if (limit < selected)
+                {
+                    Banner("今天已有 " + selected + " 项重点，请先移出多余事项再调低上限。");
+                    return;
+                }
+                var next = state.Copy();
+                next.TodayFocusLimit = limit == WorkState.DefaultFocusLimit ? (int?)null : limit;
+                if (Commit(next)) Banner("今日重点最多数量已保存为 " + limit + " 项。");
             }, "Primary");
             save.HorizontalAlignment = HorizontalAlignment.Left;
             save.Margin = new Thickness(0, 13, 0, 0);

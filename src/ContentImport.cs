@@ -253,7 +253,7 @@ namespace WorkDesk
                 var focus = next.FocusItems(DateTime.Today).Select(item => item.Id).ToList();
                 foreach (var entry in focusOrder.Where(entry => addedIds.Contains(entry.Key)).OrderBy(entry => entry.Value))
                 {
-                    if (focus.Count >= WorkState.FocusLimit) { FocusSkipped++; continue; }
+                    if (focus.Count >= next.FocusLimit) { FocusSkipped++; continue; }
                     focus.Add(entry.Key);
                 }
                 next.SetFocus(DateTime.Today, focus);

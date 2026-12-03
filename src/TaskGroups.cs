@@ -232,7 +232,7 @@ namespace WorkDesk
             panel.Children.Add(Ui.Text("事项分组", "SectionTitle"));
             var nameBox = new TextBox { MaxLength = WorkItem.MaxGroupNameLength };
             var field = new DockPanel();
-            var rows = new StackPanel { Margin = new Thickness(0, 8, 0, 0) };
+            var rows = new StackPanel();
             var status = Ui.Text("", "Hint");
             status.TextWrapping = TextWrapping.Wrap;
             status.Margin = new Thickness(0, 6, 0, 0);
@@ -254,6 +254,7 @@ namespace WorkDesk
                         status.Text = "已删除「" + name + "」。";
                         nameBox.Focus();
                     });
+                    remove.VerticalAlignment = VerticalAlignment.Center;
                     DockPanel.SetDock(remove, Dock.Right);
                     row.Children.Add(remove);
                     int count;
@@ -306,7 +307,7 @@ namespace WorkDesk
             panel.Children.Add(status);
             var list = new Border { Child = new ScrollViewer { Content = rows, MaxHeight = 240,
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false },
-                CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1) };
+                CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1), Margin = new Thickness(0, 8, 0, 0) };
             list.SetResourceReference(Border.BorderBrushProperty, "Line");
             panel.Children.Add(list);
             var note = Ui.Text("删除分组后，其中的事项会转到「未分组」。", "Hint");

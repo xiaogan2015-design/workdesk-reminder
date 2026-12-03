@@ -261,13 +261,13 @@ namespace WorkDesk
             planning.Children.Add(Ui.Text("工作规划", "SectionTitle"));
             var focusItems = owner.State.FocusItems(DateTime.Today);
             todayFocus.IsChecked = focusItems.Any(task => task.Id == original.Id);
-            todayFocus.IsEnabled = todayFocus.IsChecked == true || focusItems.Length < WorkState.FocusLimit;
+            todayFocus.IsEnabled = todayFocus.IsChecked == true || focusItems.Length < owner.State.FocusLimit;
             todayFocus.Style = Ui.Style("FormToggle");
             todayFocus.Margin = new Thickness(0, 9, 0, 0);
             AutomationProperties.SetName(todayFocus, "设为今日重点");
             planning.Children.Add(todayFocus);
             if (!todayFocus.IsEnabled)
-                planning.Children.Add(Ui.Text("今日重点已满三项，可在工作规划中移除后再加入。", "Hint"));
+                planning.Children.Add(Ui.Text("今日重点已满 " + owner.State.FocusLimit + " 项，可在工作规划中移除后再加入。", "Hint"));
             quadrant.SelectedIndex = (int)original.Quadrant;
             Ui.Label(planning, "四象限分类", quadrant);
             form.Children.Add(Ui.FormGroup(planning));

@@ -511,7 +511,7 @@ namespace WorkDesk
             if (result == null || !todayFocus) focusIds.Remove(taskId);
             else if (!focusIds.Contains(taskId))
             {
-                if (focusIds.Count >= WorkState.FocusLimit) return false;
+                if (focusIds.Count >= next.FocusLimit) return false;
                 focusIds.Add(taskId);
             }
             next.SetFocus(day, focusIds);

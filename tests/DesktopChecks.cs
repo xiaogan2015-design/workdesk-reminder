@@ -188,6 +188,7 @@ namespace WorkDesk
             CheckDailySummaryPrefill(store);
             CheckSummaryFormatting(store);
             CheckPlanningAndCalendar(store);
+            CheckFocusSettings(store);
             CheckTaskSearch(store);
             CheckWorkspaceAppearance(store);
             CheckHorizontalScrollbar();
@@ -459,6 +460,15 @@ namespace WorkDesk
                 "Deleting a group immediately ungroups active and archived items, preserves their content and leaves the old archive snapshot readable.");
 
             Click(window.Element<Button>("SettingsNav"));
+            window.UpdateLayout();
+            var groupedRemove = Find<Button>(window, "删除分组：项目交付");
+            var groupedRow = (DockPanel)groupedRemove.Parent;
+            var groupedItem = (Border)groupedRow.Parent;
+            double groupedCenter = groupedItem.ActualHeight / 2;
+            Check(groupedRow.Children.OfType<TextBlock>().All(label =>
+                    Math.Abs(label.TranslatePoint(new Point(0, label.ActualHeight / 2), groupedItem).Y - groupedCenter) < 3) &&
+                Math.Abs(groupedRemove.TranslatePoint(new Point(0, groupedRemove.ActualHeight / 2), groupedItem).Y - groupedCenter) < 3,
+                "Settings group names, counts and delete buttons share the row's vertical center.");
             var nameBox = Find<TextBox>(window, "新分组名称");
             var addGroup = Descendants<Button>(window).Single(button => button.Content as string == "新增分组");
             nameBox.Text = "  Settings-Team  ";
@@ -1853,6 +1863,64 @@ namespace WorkDesk
         }
 
         private static void Click(Button button) { button.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent)); }
+
+        private static void CheckFocusSettings(StateStore store)
+        {
+            var state = new WorkState();
+            for (int i = 1; i <= 5; i++) state.Tasks.Add(new WorkItem { Title = "重点 " + i });
+            store.Save(state);
+            var window = new MainWindow(store, store.Load());
+            window.Show();
+            Click(window.Element<Button>("SettingsNav"));
+            var limitBox = Find<TextBox>(window, "今日重点最多数量");
+            var save = Descendants<Button>(window).Single(button => button.Content as string == "保存今日重点设置");
+            Check(limitBox.Text == "3", "Settings show the default focus limit of three.");
+            limitBox.Text = "21";
+            Click(save);
+            Check(store.Load().FocusLimit == 3, "Settings reject a focus limit outside 1–20.");
+            limitBox.Text = "4";
+            Click(save);
+            Check(store.Load().FocusLimit == 4, "Settings save a higher focus limit.");
+
+            Click(window.Element<Button>("PlanningNav"));
+            var page = window.Element<ContentControl>("OtherPage");
+            for (int i = 0; i < 4; i++) Click(Descendants<Button>(page).First(button => button.Content as string == "加入今日重点"));
+            Check(store.Load().FocusItems(DateTime.Today).Length == 4 &&
+                Descendants<TextBlock>(page).Any(label => label.Text == "今日重点 · 4/4") &&
+                !Descendants<Button>(page).First(button => button.Content as string == "加入今日重点").IsEnabled,
+                "The planner uses the configured limit and blocks the next selection.");
+            WithEditor(window.Element<Button>("NewTask"), editor => {
+                Check(!Find<CheckBox>(editor, "设为今日重点").IsEnabled,
+                    "The task editor uses the configured focus limit.");
+            });
+
+            Click(window.Element<Button>("SettingsNav"));
+            limitBox = Find<TextBox>(window, "今日重点最多数量");
+            save = Descendants<Button>(window).Single(button => button.Content as string == "保存今日重点设置");
+            limitBox.Text = "2";
+            Click(save);
+            Check(store.Load().FocusLimit == 4 && store.Load().FocusItems(DateTime.Today).Length == 4,
+                "Lowering the limit below today's selections leaves the saved focus untouched.");
+            Click(window.Element<Button>("PlanningNav"));
+            Click(Find<Button>(page, "移出重点：重点 4"));
+            Click(Find<Button>(page, "移出重点：重点 3"));
+            Click(window.Element<Button>("SettingsNav"));
+            limitBox = Find<TextBox>(window, "今日重点最多数量");
+            save = Descendants<Button>(window).Single(button => button.Content as string == "保存今日重点设置");
+            limitBox.Text = "2";
+            Click(save);
+            Check(store.Load().FocusLimit == 2 && store.Load().FocusItems(DateTime.Today).Length == 2,
+                "A lower limit saves after excess focus items are removed.");
+            window.Close();
+
+            var reopened = new MainWindow(store, store.Load());
+            reopened.Show();
+            Click(reopened.Element<Button>("PlanningNav"));
+            Check(Descendants<TextBlock>(reopened.Element<ContentControl>("OtherPage"))
+                    .Any(label => label.Text == "今日重点 · 2/2"),
+                "The configured focus limit remains visible after reopening.");
+            reopened.Close();
+        }
 
         private static void CheckPlanningAndCalendar(StateStore store)
         {

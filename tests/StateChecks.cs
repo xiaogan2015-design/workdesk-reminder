@@ -33,6 +33,15 @@ internal static class StateChecks
         var today = new DateTime(2026, 11, 27, 17, 0, 0, DateTimeKind.Local);
         var now = new DateTimeOffset(today);
         var state = new WorkState();
+        Check(state.FocusLimit == 3, "Fresh installations keep the three-item focus default.");
+        var expandedFocus = new WorkState { TodayFocusLimit = 5 };
+        for (int i = 0; i < 6; i++) expandedFocus.Tasks.Add(new WorkItem { Title = "重点 " + i });
+        expandedFocus.SetFocus(today, expandedFocus.Tasks.Select(focusTask => focusTask.Id));
+        Check(expandedFocus.FocusItems(today).Length == 5 && expandedFocus.Copy().FocusLimit == 5,
+            "A configured focus limit is used when selecting tasks and copying state.");
+        var invalidFocus = new WorkState { TodayFocusLimit = 21 };
+        invalidFocus.Validate();
+        Check(invalidFocus.FocusLimit == 3, "An invalid stored focus limit falls back to three.");
         Check(state.Settings.DailyEnabled && state.Settings.WeeklyEnabled &&
             !state.Settings.MonthlyEnabled && !state.Settings.CustomEnabled,
             "New installations enable daily and weekly reports by default.");
@@ -173,13 +182,17 @@ internal static class StateChecks
                 "Legacy settings without typography use the existing defaults.");
             Check(loaded.Appearance.Palette == ThemeColor.ClassicPurple && loaded.Appearance.Layout == WorkspaceStyle.Original,
                 "A legacy state uses the original appearance.");
+            Check(loaded.FocusLimit == 3, "An older saved state without a focus-limit field keeps the three-item default.");
             Check(loaded.Archiving.CompletedDays == 0 && loaded.Archiving.OverdueDays == 0 && loaded.Tasks.All(t => !t.ArchivedUtc.HasValue),
                 "Legacy files keep both archive rules disabled and their tasks active.");
             Check(loaded.Tasks.Any(t => t.Title == upcoming.Title) && !loaded.CollectReminders(now).Daily, "Round-trip Chinese text and reminder deduplication");
             Check(loaded.Tasks.All(t => t.Quadrant == TaskQuadrant.Unclassified) && loaded.FocusItems(today).Length == 0,
                 "Older tasks start unclassified and no focus entries are inferred.");
             Check(loaded.Tasks.Single(t => t.Id == upcoming.Id).DueUtc == item.DueUtc, "Round-trip UTC timestamps");
+            state.TodayFocusLimit = 5;
             store.Save(state);
+            Check(new StateStore(folder).Load().FocusLimit == 5,
+                "The configured focus limit survives indexed state storage.");
             Check(new StateStore(folder).Load().FindSummary(today, true).Text == "本周工作已更新", "Round-trip weekly summary");
             File.WriteAllText(store.FilePath, "invalid JSON");
             var recovery = new StateStore(folder);
@@ -191,7 +204,8 @@ internal static class StateChecks
                 Palette = ThemeColor.NeutralGray, Layout = WorkspaceStyle.TopNav };
             store.BackUp(backup.FilePath, state);
             var backupState = backup.Load();
-            Check(backupState.Tasks.Count == state.Tasks.Count && backupState.Summaries.Count == 2 && backupState.Settings.WeeklyEnabled,
+            Check(backupState.Tasks.Count == state.Tasks.Count && backupState.Summaries.Count == 2 && backupState.Settings.WeeklyEnabled &&
+                backupState.FocusLimit == 5,
                 "JSON backup can be loaded as complete application data");
             Check(backupState.Appearance.InterfaceFont == "Segoe UI" && backupState.Appearance.InterfaceSize == 17 &&
                 backupState.Appearance.EditorFont == "Consolas" && backupState.Appearance.EditorSize == 26,

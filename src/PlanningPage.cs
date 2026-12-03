@@ -52,7 +52,7 @@ namespace WorkDesk
         {
             var items = state.FocusItems(day);
             bool lines = state.Appearance.Layout == WorkspaceStyle.Lines;
-            Element<TextBlock>("FocusTitle").Text = lines ? "今日重点" : "今日重点 · " + items.Length + "/" + WorkState.FocusLimit;
+            Element<TextBlock>("FocusTitle").Text = lines ? "今日重点" : "今日重点 · " + items.Length + "/" + state.FocusLimit;
             var preview = Element<StackPanel>("FocusPreview");
             preview.Children.Clear();
             if (items.Length == 0) preview.Children.Add(Ui.Text("还没有选择今天的重点。", "Hint"));
@@ -74,7 +74,7 @@ namespace WorkDesk
             var available = state.FilterTasks(TaskFilter.Pending, now)
                 .Where(item => !selected.Any(focus => focus.Id == item.Id)).ToArray();
             var panel = new StackPanel();
-            panel.Children.Add(Ui.Text("今日重点 · " + selected.Length + "/" + WorkState.FocusLimit, "SectionTitle"));
+            panel.Children.Add(Ui.Text("今日重点 · " + selected.Length + "/" + state.FocusLimit, "SectionTitle"));
             var hint = Ui.Text("从待办里挑出今天最值得推进的事项。完成后仍可在当天回看。", "Hint");
             hint.Margin = new Thickness(0, 4, 0, 0);
             panel.Children.Add(hint);
@@ -88,8 +88,8 @@ namespace WorkDesk
                 if (picker.SelectedIndex >= 0 && picker.SelectedIndex < available.Length)
                     AddFocus(available[picker.SelectedIndex].Id);
             }, "Primary");
-            picker.IsEnabled = add.IsEnabled = available.Length > 0 && selected.Length < WorkState.FocusLimit;
-            if (selected.Length == WorkState.FocusLimit) add.ToolTip = "移除一项后可加入其他事项。";
+            picker.IsEnabled = add.IsEnabled = available.Length > 0 && selected.Length < state.FocusLimit;
+            if (selected.Length == state.FocusLimit) add.ToolTip = "移除一项后可加入其他事项。";
             var controls = new Grid { Margin = new Thickness(0, 14, 0, 12), MaxWidth = 570, HorizontalAlignment = HorizontalAlignment.Left, MinWidth = 450 };
             controls.ColumnDefinitions.Add(new ColumnDefinition());
             controls.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -123,7 +123,7 @@ namespace WorkDesk
         {
             var day = DateTime.Today;
             var ids = state.FocusItems(day).Select(item => item.Id).ToList();
-            if (ids.Count >= WorkState.FocusLimit || ids.Contains(id) ||
+            if (ids.Count >= state.FocusLimit || ids.Contains(id) ||
                 !state.Tasks.Any(item => item.Id == id && !item.CompletedUtc.HasValue && !item.ArchivedUtc.HasValue)) return;
             ids.Add(id);
             SaveFocus(day, ids);
@@ -177,8 +177,8 @@ namespace WorkDesk
                 controls.Children.Add(select);
                 bool alreadyFocused = focus.Any(chosen => chosen.Id == item.Id);
                 var add = Ui.Button(alreadyFocused ? "已在今日重点" : "加入今日重点", delegate { AddFocus(item.Id); }, "Quiet");
-                add.IsEnabled = !alreadyFocused && focus.Length < WorkState.FocusLimit;
-                if (!alreadyFocused && !add.IsEnabled) add.ToolTip = "今日重点已满三项。";
+                add.IsEnabled = !alreadyFocused && focus.Length < state.FocusLimit;
+                if (!alreadyFocused && !add.IsEnabled) add.ToolTip = "今日重点已满 " + state.FocusLimit + " 项。";
                 controls.Children.Add(add);
                 panel.Children.Add(TaskRow(item, now, controls));
             }

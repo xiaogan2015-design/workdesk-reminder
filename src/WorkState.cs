@@ -287,9 +287,13 @@ namespace WorkDesk
         [DataMember(EmitDefaultValue = false)] private Dictionary<string, DateTime> dailyClearedCompletions;
         [DataMember(EmitDefaultValue = false)] private string FocusDate;
         [DataMember(EmitDefaultValue = false)] private string[] FocusIds;
+        [DataMember(EmitDefaultValue = false)] public int? TodayFocusLimit;
         public ExtensionDataObject ExtensionData { get; set; }
 
         internal int DefaultTaskDeadlineMinute { get { return NewTaskDeadlineMinute ?? 18 * 60; } }
+        public const int DefaultFocusLimit = 3;
+        public const int MaxFocusLimit = 20;
+        internal int FocusLimit { get { return TodayFocusLimit ?? DefaultFocusLimit; } }
 
         internal DateTime NextTaskDeadline(DateTime localNow)
         {
@@ -362,8 +366,6 @@ namespace WorkDesk
                 Images = images != null && images.Count != 0 ? new List<SummaryImage>(images) : null
             });
         }
-
-        public const int FocusLimit = 3;
 
         public WorkItem[] FocusItems(DateTime day)
         {
@@ -587,6 +589,7 @@ namespace WorkDesk
             if (!ArchiveSettings.IsValidDayCount(Archiving.CompletedDays)) Archiving.CompletedDays = 0;
             if (!ArchiveSettings.IsValidDayCount(Archiving.OverdueDays)) Archiving.OverdueDays = 0;
             if (NewTaskDeadlineMinute < 0 || NewTaskDeadlineMinute >= 1440) NewTaskDeadlineMinute = null;
+            if (TodayFocusLimit < 1 || TodayFocusLimit > MaxFocusLimit) TodayFocusLimit = null;
 
             if (Backup != null && !Backup.IsValid) Backup = null;
             ValidateTasks(Tasks);
