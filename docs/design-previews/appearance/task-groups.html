@@ -1,0 +1,407 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>事项分组 · 待办笔记交互原型</title>
+  <style>
+    :root {
+      color-scheme: light; --canvas: #f4f9fb; --nav: #e7f1f4; --accent: #34586c;
+      --selected: #dcebf2; --line: #d0dce3; --ink: #22333f; --muted: #566573; --paper: #fff;
+      font: 14px/1.45 "Microsoft YaHei UI", "Segoe UI", sans-serif; color: var(--ink); background: var(--canvas);
+    }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body { margin: 0; }
+    button, input, textarea { font: inherit; color: inherit; }
+    button, input, textarea { border: 1px solid var(--line); border-radius: 8px; }
+    button { background: var(--paper); padding: 8px 12px; cursor: pointer; font-weight: 600; }
+    button:hover:not(:disabled) { background: var(--canvas); border-color: #aabfcb; }
+    button:disabled { cursor: default; color: var(--muted); }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    input, textarea { background: var(--paper); padding: 9px 11px; min-width: 0; }
+    input[type="checkbox"] { accent-color: var(--accent); height: 17px; width: 17px; margin: 0; flex: none; }
+    h1, h2, p { margin: 0; }
+    h1 { font-size: 29px; }
+    h2 { font-size: 20px; }
+    .primary, .primary:hover:not(:disabled) { color: white; background: var(--accent); border-color: var(--accent); }
+    .shell { display: grid; grid-template-columns: 186px minmax(0,1fr); min-height: 100vh; }
+    .sidebar { background: var(--nav); padding: 22px 12px 15px; display: flex; flex-direction: column; gap: 27px; }
+    .brand { display: flex; align-items: center; gap: 10px; font-size: 19px; font-weight: 700; }
+    .brand small { display: block; font: 600 11px/1.3 "Segoe UI", sans-serif; letter-spacing: .05em; }
+    .logo { display: grid; place-items: center; color: white; background: var(--accent); width: 42px; height: 42px; border-radius: 10px; }
+    .logo span { border: 2px solid white; border-radius: 50%; width: 25px; height: 25px; display: grid; place-items: center; font-size: 17px; }
+    nav { display: grid; gap: 6px; }
+    nav span { padding: 11px 12px; font-weight: 600; border-radius: 8px; }
+    nav [aria-current] { background: #cbdde5; }
+    nav b { display: inline-block; width: 26px; color: var(--accent); font-size: 17px; }
+    .sidebar small.date { margin-top: auto; color: var(--muted); }
+    main { padding: 20px; min-width: 0; }
+    .banner, .list-head, .toolbar, .filters, .row, .group-head, .actions, .dialog-head {
+      display: flex; align-items: center; gap: 8px;
+    }
+    .banner { justify-content: space-between; border-radius: 13px; padding: 14px 20px; background: var(--selected); }
+    .stats { display: grid; grid-template-columns: repeat(3,1fr); gap: 12px; margin: 13px 0 17px; }
+    .metric { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 10px; padding: 11px 15px; }
+    .metric strong { display: block; font: 700 25px/1.15 "Segoe UI", sans-serif; }
+    .metric span { color: var(--muted); }
+    .metric i { display: grid; place-items: center; width: 35px; height: 35px; border-radius: 50%; background: var(--selected); color: var(--accent); font: 700 18px/1 "Segoe UI", sans-serif; }
+    .metric:nth-child(2) i { background: #fbe3e9; color: #9a2445; }
+    .panel, .metric { background: var(--paper); border: 1px solid var(--line); border-radius: 11px; min-width: 0; }
+    .workspace { display: grid; grid-template-columns: minmax(0,1fr) 225px; gap: 13px; align-items: start; }
+    .list { padding: 15px; }
+    .list-head, .toolbar { flex-wrap: wrap; justify-content: space-between; }
+    .list-head h2 { margin-right: auto; }
+    .list-tools { display: flex; gap: 6px; flex-wrap: wrap; }
+    .list-tools input { width: 148px; }
+    .list-tools input, .list-tools button { padding-block: 7px; }
+    .toolbar { margin: 13px 0; }
+    .filters { flex-wrap: wrap; gap: 5px; }
+    .filters button, .segments button, .all-groups { font-size: 13px; padding: 6px 9px; }
+    .filters [aria-pressed="true"], .segments [aria-pressed="true"] { background: var(--selected); color: #294e64; }
+    .view-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .segments { display: flex; }
+    .segments button:first-child { border-radius: 7px 0 0 7px; }
+    .segments button:last-child { border-radius: 0 7px 7px 0; margin-left: -1px; }
+    .all-groups { padding-inline: 5px; color: var(--accent); border-color: transparent; white-space: nowrap; }
+    #items { display: grid; gap: 8px; }
+    .group { border: 1px solid var(--line); border-radius: 9px; overflow: hidden; }
+    .group-head { width: 100%; text-align: left; border: 0; border-radius: 0; background: #eef5f8; padding: 9px 11px; }
+    .group-head:hover:not(:disabled) { background: var(--selected); }
+    .group-head:focus-visible { outline-offset: -3px; }
+    .disclosure { width: 17px; color: var(--accent); }
+    .count { margin-left: 1px; padding: 0 6px; border: 1px solid var(--line); border-radius: 5px; color: var(--muted); font-size: 12px; font-weight: 500; }
+    .row { padding: 9px 11px; min-height: 47px; cursor: pointer; }
+    .row:hover { background: var(--canvas); }
+    .group .row { border-top: 1px solid #e2e9ee; padding-left: 17px; }
+    #items > .row { border: 1px solid var(--line); border-radius: 8px; }
+    .row-title { flex: 1; font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+    .row small, time { color: var(--muted); font-size: 12px; }
+    .row small { display: inline-block; margin-left: 7px; font-weight: 400; }
+    time { min-width: 94px; text-align: right; white-space: nowrap; }
+    .status { font-size: 12px; white-space: nowrap; padding: 2px 6px; border-radius: 5px; background: #e8f0f8; color: #345781; }
+    .status.overdue { background: #fbe3e9; color: #9a2445; }
+    .status.today { background: #fff0db; color: #824813; }
+    .status.done { background: #e2f3ee; color: #256751; }
+    aside.cards { display: grid; gap: 10px; }
+    .side-card { padding: 15px; }
+    .side-card p, .side-card ul { color: var(--muted); margin: 9px 0 0; }
+    .side-card ul { padding-left: 17px; }
+    .prototype-note { font-size: 12px; color: var(--muted); margin: 12px 2px 0; }
+    .empty { padding: 25px; text-align: center; color: var(--muted); }
+    dialog { padding: 0; width: min(540px, calc(100% - 22px)); max-height: calc(100% - 22px); overflow: auto; border: 1px solid #9fb4c1; border-radius: 13px; color: var(--ink); background: var(--canvas); }
+    dialog::backdrop { background: #1d333d50; }
+    .dialog-head { padding: 13px 19px; justify-content: space-between; background: var(--selected); border-bottom: 1px solid var(--line); }
+    .dialog-head button { border-color: transparent; background: transparent; padding: 2px 10px; font-size: 20px; }
+    .editor { display: grid; gap: 12px; padding: 16px 19px; }
+    .field { display: grid; gap: 5px; }
+    .field > label, .field-name { font-weight: 600; }
+    .field-name span { margin-left: 5px; font-size: 12px; font-weight: 400; color: var(--muted); }
+    .choose { display: flex; align-items: center; justify-content: space-between; text-align: left; font-weight: 400; }
+    #chooser { padding: 8px; border: 1px solid #a9bfc9; border-radius: 9px; background: var(--paper); }
+    #group-search { width: 100%; background: var(--canvas); }
+    #options { max-height: 167px; overflow: auto; display: grid; gap: 2px; margin-top: 5px; }
+    .option, .create { width: 100%; text-align: left; border-color: transparent; font-weight: 400; overflow-wrap: anywhere; }
+    .option { display: flex; justify-content: space-between; text-align: left; }
+    .option[aria-current] { background: var(--selected); color: var(--accent); font-weight: 600; }
+    .create { color: var(--accent); border-top: 1px solid var(--line); border-radius: 0 0 6px 6px; font-weight: 600; }
+    .option-note { font-size: 12px; color: var(--muted); padding: 4px 4px 0; }
+    textarea { resize: vertical; min-height: 55px; }
+    .actions { justify-content: flex-end; }
+    @media (max-width: 1080px) { .shell { grid-template-columns: 147px minmax(0,1fr); } .workspace { grid-template-columns: minmax(0,1fr) 179px; } }
+    @media (max-width: 860px) { .workspace { grid-template-columns: minmax(0,1fr); } aside.cards { grid-template-columns: repeat(2,1fr); } }
+    @media (max-width: 600px) {
+      .shell { grid-template-columns: 1fr; } .sidebar { padding: 9px 12px; }
+      .sidebar nav, .sidebar .date { display: none; } main { padding: 12px; }
+      .banner { padding: 11px; } h1 { font-size: 24px; } .stats { gap: 5px; }
+      .metric { gap: 5px; padding: 7px; } .metric i { width: 25px; height: 25px; font-size: 14px; }
+      .list { padding: 9px; } time { min-width: 0; } .row { gap: 6px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="brand"><span class="logo" aria-hidden="true"><span>✓</span></span><div>待办笔记<small>WORKDESK</small></div></div>
+      <nav aria-label="工作台导航">
+        <span aria-current="page"><b aria-hidden="true">⌂</b>工作台</span>
+        <span><b aria-hidden="true">▤</b>工作总结</span>
+        <span><b aria-hidden="true">□</b>工作规划</span>
+        <span><b aria-hidden="true">▣</b>事项归档</span>
+        <span><b aria-hidden="true">⚙</b>设置</span>
+      </nav>
+      <small class="date">12 月 2 日 星期三</small>
+    </aside>
+    <main>
+      <header class="banner"><h1>工作台</h1><button id="new-task" class="primary">＋ 新建事项</button></header>
+      <section class="stats" aria-label="事项统计">
+        <div class="metric"><i aria-hidden="true">▤</i><div><span>待处理</span><strong id="pending-total"></strong></div></div>
+        <div class="metric"><i aria-hidden="true">!</i><div><span>已逾期</span><strong id="overdue-total"></strong></div></div>
+        <div class="metric"><i aria-hidden="true">✓</i><div><span>今日完成</span><strong id="done-total"></strong></div></div>
+      </section>
+      <div class="workspace">
+        <section class="panel list" aria-labelledby="list-title">
+          <div class="list-head">
+            <h2 id="list-title">事项清单</h2>
+            <div class="list-tools">
+              <input id="task-search" type="search" aria-label="搜索事项" placeholder="搜索事项" autocomplete="off">
+              <button disabled>复制清单</button><button disabled>导出清单</button>
+            </div>
+          </div>
+          <div class="toolbar">
+            <div class="filters" aria-label="状态筛选">
+              <button data-filter="pending" aria-pressed="true">全部待办</button><button data-filter="today" aria-pressed="false">今日到期</button>
+              <button data-filter="overdue" aria-pressed="false">已逾期</button><button data-filter="done" aria-pressed="false">已完成</button>
+            </div>
+            <div class="view-tools">
+              <div class="segments" aria-label="清单视图">
+                <button data-view="flat" aria-pressed="false">平铺</button><button data-view="groups" aria-pressed="true">按分组</button>
+              </div>
+              <button id="toggle-all" class="all-groups">全部折叠</button>
+            </div>
+          </div>
+          <div id="items" aria-label="事项"></div>
+        </section>
+        <aside class="cards" aria-label="工作台侧栏">
+          <section class="panel side-card"><h2>今日重点</h2><ul><li>复核本周交付清单</li><li>确认下版功能范围</li><li>准备项目同步会</li></ul></section>
+          <section class="panel side-card"><h2>工作总结</h2><p>今日日报已保存。</p></section>
+        </aside>
+      </div>
+      <p class="prototype-note">分组交互原型 · 示例数据，刷新后恢复</p>
+    </main>
+  </div>
+  <dialog id="task-dialog" aria-labelledby="editor-title">
+    <header class="dialog-head"><h2 id="editor-title">新建事项</h2><button id="close-editor" type="button" aria-label="关闭">×</button></header>
+    <form id="task-editor" class="editor">
+      <div class="field"><label for="task-title">事项标题</label><input id="task-title" name="title" placeholder="输入事项标题" required maxlength="100" autocomplete="off"></div>
+      <div class="field">
+        <div id="group-label" class="field-name">分组<span>选填</span></div>
+        <button type="button" class="choose" id="group-button" aria-labelledby="group-label group-value" aria-controls="chooser" aria-expanded="false">
+          <span id="group-value">未分组</span><span aria-hidden="true">▾</span>
+        </button>
+        <div id="chooser" hidden>
+          <input id="group-search" type="search" aria-label="搜索或新建分组" placeholder="搜索或新建分组" autocomplete="off" maxlength="32">
+          <div id="options" aria-label="候选分组"></div>
+          <div id="create-row" hidden>
+            <button id="create-group" class="create" type="button"></button>
+            <p class="option-note">保存事项时同时创建分组。</p>
+          </div>
+        </div>
+      </div>
+      <div class="field"><label for="task-deadline">截止时间</label><input id="task-deadline" name="deadline" type="datetime-local"></div>
+      <div class="field"><label for="task-detail">事项详情</label><textarea id="task-detail" name="detail" placeholder="补充事项详情（选填）"></textarea></div>
+      <div class="actions"><button id="cancel-editor" type="button">取消</button><button class="primary" type="submit">保存事项</button></div>
+    </form>
+  </dialog>
+  <script>
+    const groups = ["项目交付", "团队协作", "个人安排"];
+    const today = "2026-12-02";
+    const tasks = [
+      { title: "复核本周交付清单", group: "项目交付", deadline: "2026-12-01T14:30" },
+      { title: "确认下版功能范围", group: "项目交付", deadline: "2026-12-02T17:00" },
+      { title: "更新版本发布说明", group: "项目交付", deadline: "2026-12-04T15:30" },
+      { title: "准备项目同步会", group: "团队协作", deadline: "2026-12-02T15:00" },
+      { title: "同步评审结论", group: "团队协作", deadline: "2026-12-03T11:00" },
+      { title: "整理本周学习笔记", group: "个人安排" },
+      { title: "整理待归档截图", group: "" },
+      { title: "核对交付材料目录", group: "项目交付", done: true }
+    ];
+    const byId = id => document.getElementById(id);
+    const collapsed = new Set(["个人安排"]);
+    const dialog = byId("task-dialog");
+    const form = byId("task-editor");
+    const results = byId("items");
+    const groupSearch = byId("group-search");
+    const groupButton = byId("group-button");
+    const createButton = byId("create-group");
+    const options = byId("options");
+    let currentFilter = "pending";
+    let grouped = true;
+    let currentTask = null;
+    let selectedGroup = "";
+    let draftGroup = "";
+    let visibleGroups = [];
+
+    function element(tag, className, text) {
+      const el = document.createElement(tag);
+      if (className) el.className = className;
+      if (text !== undefined) el.textContent = text;
+      return el;
+    }
+
+    function taskStatus(task) {
+      if (task.done) return "done";
+      if (!task.deadline) return "pending";
+      const dueDate = task.deadline.slice(0, 10);
+      return dueDate < today ? "overdue" : dueDate === today ? "today" : "pending";
+    }
+
+    function itemRow(task) {
+      const row = element("div", "row");
+      const check = element("input");
+      check.type = "checkbox";
+      check.checked = !!task.done;
+      check.setAttribute("aria-label", (task.done ? "恢复待办 " : "完成 ") + task.title);
+      check.addEventListener("change", () => { task.done = check.checked; renderList(); });
+      const title = element("button", "row-title", task.title);
+      title.style.cssText = "padding:0;text-align:left;background:none;border:0";
+      if (!grouped) title.append(element("small", "", task.group || "未分组"));
+      title.addEventListener("click", () => openEditor(task));
+      const status = taskStatus(task);
+      const labels = { overdue: "已逾期", today: "今日到期", pending: "待处理", done: "已完成" };
+      const due = element("time", "", task.deadline ? task.deadline.slice(5).replace("T", " ") : "无截止时间");
+      if (task.deadline) due.dateTime = task.deadline;
+      row.append(check, title, element("span", "status " + status, labels[status]), due);
+      return row;
+    }
+
+    function renderList() {
+      const query = byId("task-search").value.trim().toLowerCase();
+      const filtered = tasks.filter(task =>
+        (currentFilter === "pending" ? !task.done : taskStatus(task) === currentFilter) &&
+        (task.title + " " + (task.group || "未分组")).toLowerCase().includes(query));
+      filtered.sort((first, second) => (first.deadline || "\uffff").localeCompare(second.deadline || "\uffff"));
+      byId("pending-total").textContent = tasks.filter(task => !task.done).length;
+      byId("overdue-total").textContent = tasks.filter(task => taskStatus(task) === "overdue").length;
+      byId("done-total").textContent = tasks.filter(task => task.done).length;
+      results.replaceChildren();
+      visibleGroups = [...groups, ""].filter(name => filtered.some(task => task.group === name));
+      const toggleAll = byId("toggle-all");
+      toggleAll.hidden = !grouped || !visibleGroups.length;
+      toggleAll.textContent = visibleGroups.every(name => collapsed.has(name)) ? "全部展开" : "全部折叠";
+      if (!filtered.length) results.append(element("p", "empty", "当前没有符合条件的事项"));
+      else if (!grouped) results.append(...filtered.map(itemRow));
+      else for (const group of visibleGroups) {
+        const items = filtered.filter(task => task.group === group);
+        const section = element("section", "group");
+        const header = element("button", "group-head");
+        const expanded = !collapsed.has(group);
+        header.setAttribute("aria-expanded", expanded);
+        const disclosure = element("span", "disclosure", expanded ? "▾" : "▸");
+        disclosure.setAttribute("aria-hidden", "true");
+        header.append(disclosure, element("span", "", group || "未分组"), element("span", "count", items.length + " 项"));
+        const rows = element("div");
+        rows.id = "group-rows-" + visibleGroups.indexOf(group);
+        rows.hidden = !expanded;
+        header.setAttribute("aria-controls", rows.id);
+        header.addEventListener("click", () => {
+          if (collapsed.has(group)) collapsed.delete(group);
+          else collapsed.add(group);
+          const position = visibleGroups.indexOf(group);
+          renderList();
+          results.querySelectorAll(".group-head")[position].focus();
+        });
+        rows.append(...items.map(itemRow));
+        section.append(header, rows);
+        results.append(section);
+      }
+    }
+
+    function setChooser(open) {
+      byId("chooser").hidden = !open;
+      groupButton.setAttribute("aria-expanded", open);
+      if (open) {
+        groupSearch.value = "";
+        renderGroups();
+        groupSearch.focus();
+      }
+    }
+
+    function pickGroup(name) {
+      selectedGroup = name;
+      byId("group-value").textContent = name || "未分组";
+      setChooser(false);
+      groupButton.focus();
+    }
+
+    function renderGroups() {
+      const query = groupSearch.value.trim().toLowerCase();
+      const choices = draftGroup ? [...groups, draftGroup] : groups;
+      options.replaceChildren();
+      for (const name of ["", ...choices]) {
+        if (!(name || "未分组").toLowerCase().includes(query)) continue;
+        const option = element("button", "option", name || "未分组");
+        option.type = "button";
+        if (name === selectedGroup) {
+          option.setAttribute("aria-current", "true");
+          option.append(element("span", "", "✓"));
+        }
+        option.addEventListener("click", () => pickGroup(name));
+        options.append(option);
+      }
+      byId("create-row").hidden = !query || query === "未分组" || choices.some(name => name.toLowerCase() === query);
+      createButton.textContent = "＋ 新建「" + groupSearch.value.trim() + "」";
+    }
+
+    function openEditor(task) {
+      currentTask = task;
+      draftGroup = "";
+      selectedGroup = task ? task.group : "";
+      byId("editor-title").textContent = task ? "编辑事项" : "新建事项";
+      byId("group-value").textContent = selectedGroup || "未分组";
+      form.elements.title.value = task ? task.title : "";
+      form.elements.deadline.value = task ? task.deadline || "" : "";
+      form.elements.detail.value = task ? task.detail || "" : "";
+      setChooser(false);
+      dialog.showModal();
+      form.elements.title.focus();
+    }
+
+    byId("new-task").addEventListener("click", () => openEditor(null));
+    byId("close-editor").addEventListener("click", () => dialog.close());
+    byId("cancel-editor").addEventListener("click", () => dialog.close());
+    groupButton.addEventListener("click", () => setChooser(byId("chooser").hidden));
+    groupSearch.addEventListener("input", renderGroups);
+    createButton.addEventListener("click", () => { draftGroup = groupSearch.value.trim(); pickGroup(draftGroup); });
+    dialog.addEventListener("keydown", event => {
+      if (byId("chooser").hidden || event.isComposing) return;
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setChooser(false);
+        groupButton.focus();
+      } else if (event.target === groupSearch && (event.key === "Enter" || event.key === "ArrowDown")) {
+        event.preventDefault();
+        const first = options.querySelector("button") || (!byId("create-row").hidden && createButton);
+        if (first && event.key === "Enter") first.click();
+        else if (first) first.focus();
+      }
+    });
+    form.addEventListener("submit", event => {
+      event.preventDefault();
+      const title = form.elements.title.value.trim();
+      if (!title) { form.elements.title.focus(); return; }
+      const task = { title, group: selectedGroup, detail: form.elements.detail.value, deadline: form.elements.deadline.value };
+      if (selectedGroup && selectedGroup === draftGroup && !groups.includes(draftGroup)) groups.push(draftGroup);
+      if (currentTask) Object.assign(currentTask, task);
+      else tasks.push(task);
+      collapsed.delete(selectedGroup);
+      currentFilter = currentTask && currentTask.done ? "done" : "pending";
+      document.querySelectorAll("[data-filter]").forEach(button => button.setAttribute("aria-pressed", button.dataset.filter === currentFilter));
+      byId("task-search").value = "";
+      renderList();
+      dialog.close();
+      byId("new-task").focus();
+    });
+    byId("task-search").addEventListener("input", renderList);
+    document.querySelectorAll("[data-filter]").forEach(button => button.addEventListener("click", () => {
+      currentFilter = button.dataset.filter;
+      document.querySelectorAll("[data-filter]").forEach(item => item.setAttribute("aria-pressed", item === button));
+      renderList();
+    }));
+    document.querySelectorAll("[data-view]").forEach(button => button.addEventListener("click", () => {
+      grouped = button.dataset.view === "groups";
+      document.querySelectorAll("[data-view]").forEach(item => item.setAttribute("aria-pressed", item === button));
+      renderList();
+    }));
+    byId("toggle-all").addEventListener("click", () => {
+      const expand = visibleGroups.every(name => collapsed.has(name));
+      for (const name of visibleGroups) {
+        if (expand) collapsed.delete(name);
+        else collapsed.add(name);
+      }
+      renderList();
+    });
+    renderList();
+  </script>
+</body>
+</html>

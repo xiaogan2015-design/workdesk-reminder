@@ -198,12 +198,15 @@ namespace WorkDesk
             Directory.CreateDirectory(directory);
             var disk = state.Copy();
             disk.Version = 2;
+            var groups = disk.TaskGroupNames();
+            disk.TaskGroups = groups.Count == 0 ? null : groups;
             foreach (var task in disk.Tasks)
                 if (task.Images != null) task.Images = task.Images.Select(SaveImage).ToList();
             disk.ArchiveMonths = SaveArchiveMonths(disk);
             disk.Summaries = disk.Summaries.Select(SaveBody).ToList();
             WriteAtomic(FilePath, FilePath + ".tmp", recovered ? null : FilePath + ".bak", output => Write(output, disk));
             state.Version = disk.Version;
+            state.TaskGroups = disk.TaskGroups;
             var savedTasks = disk.Tasks.ToDictionary(task => task.Id);
             state.Tasks = state.Tasks.Where(task => !task.ArchivedUtc.HasValue).ToList();
             foreach (var task in state.Tasks) task.Images = savedTasks[task.Id].Images;

@@ -14,13 +14,11 @@ using System.Windows.Media.Imaging;
 
 namespace WorkDesk
 {
-    internal sealed class SummaryEditor : RichTextBox
+    internal sealed partial class SummaryEditor : RichTextBox
     {
-        private static readonly Regex PreviewInline = new Regex(
-            @"(?<!\\)(?:\*\*\*(?<both>[^*]+)\*\*\*|\*\*(?<bold>.+?)\*\*|\*(?<italic>[^*]+)\*|<u>(?<underline>.+?)</u>|~~(?<strike>.+?)~~)");
         private readonly Action<string> feedback;
 
-        public SummaryEditor(WorkSummary saved, Action<string> feedback, bool preview = false)
+        public SummaryEditor(WorkSummary saved, Action<string> feedback, bool live = false)
         {
             this.feedback = feedback;
             MinHeight = 250;
@@ -29,15 +27,10 @@ namespace WorkDesk
             IsDocumentEnabled = true;
             Ui.UseEditorFont(this);
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
-            Document.PagePadding = new Thickness(0);
-            Document.SetResourceReference(FlowDocument.FontSizeProperty, "EditorSize");
-            Document.SetResourceReference(FlowDocument.FontFamilyProperty, "EditorFont");
-            Document.Resources.Add(typeof(Paragraph), new Style(typeof(Paragraph)) {
-                Setters = { new Setter(Paragraph.MarginProperty, new Thickness(0)) }
-            });
-            IsReadOnly = preview;
-            Load(saved == null ? "" : saved.Text, saved == null ? null : saved.Images, preview);
-            if (preview) return;
+            SetDocumentStyle();
+            IsLive = live;
+            Load(saved == null ? "" : saved.Text, saved == null ? null : saved.Images);
+            Loaded += delegate { UpdateHeadingSizes(); };
             PreviewKeyDown += delegate(object sender, KeyEventArgs e) {
                 if (Keyboard.Modifiers != ModifierKeys.Control) return;
                 if (e.Key == Key.C)
@@ -46,9 +39,9 @@ namespace WorkDesk
                     if (selectedImage == null) return;
                     CopyImage(selectedImage);
                 }
-                else if (e.Key == Key.B) ToggleMarkdown("**", "**");
-                else if (e.Key == Key.I) ToggleMarkdown("*", "*");
-                else if (e.Key == Key.U) ToggleMarkdown("<u>", "</u>");
+                else if (e.Key == Key.B) ToggleStyle("**", "**");
+                else if (e.Key == Key.I) ToggleStyle("*", "*");
+                else if (e.Key == Key.U) ToggleStyle("<u>", "</u>");
                 else return;
                 e.Handled = true;
             };
@@ -78,7 +71,17 @@ namespace WorkDesk
             });
         }
 
-        internal void ToggleMarkdown(string open, string close)
+        private void SetDocumentStyle()
+        {
+            Document.PagePadding = new Thickness(0);
+            Document.SetResourceReference(FlowDocument.FontSizeProperty, "EditorSize");
+            Document.SetResourceReference(FlowDocument.FontFamilyProperty, "EditorFont");
+            Document.Resources.Add(typeof(Paragraph), new Style(typeof(Paragraph)) {
+                Setters = { new Setter(Paragraph.MarginProperty, new Thickness(0)) }
+            });
+        }
+
+        private void ToggleMarkdown(string open, string close)
         {
             Focus();
             bool empty = Selection.IsEmpty;
@@ -112,9 +115,53 @@ namespace WorkDesk
             LockCurrentUndoUnit();
         }
 
-        internal void ToggleMarkdownBullets()
+        internal void ToggleLineStyle(string prefix, string pattern)
         {
             Focus();
+            if (IsLive)
+            {
+                ToggleLiveLines(prefix, pattern);
+                return;
+            }
+            var lines = MarkdownLineStarts();
+            var selected = SelectedMarkdownLines(lines, MarkdownLineIndex(lines)).ToArray();
+            var matches = selected.Select(line => Regex.Match(LineStartText(line), pattern)).ToArray();
+            bool remove = matches.All(match => match.Success);
+            LockCurrentUndoUnit();
+            BeginChange();
+            try
+            {
+                for (int index = selected.Length - 1; index >= 0; index--)
+                {
+                    var line = selected[index];
+                    if (remove)
+                    {
+                        var content = line.GetInsertionPosition(LogicalDirection.Forward);
+                        new TextRange(content, content.GetPositionAtOffset(matches[index].Length)).Text = "";
+                    }
+                    else if (!matches[index].Success)
+                    {
+                        var current = Regex.Match(LineStartText(line), LinePattern);
+                        if (current.Success)
+                        {
+                            var content = line.GetInsertionPosition(LogicalDirection.Forward);
+                            new TextRange(content, content.GetPositionAtOffset(current.Length)).Text = "";
+                        }
+                        line.InsertTextInRun(NumberedPrefix(prefix, index));
+                    }
+                }
+            }
+            finally { EndChange(); }
+            LockCurrentUndoUnit();
+        }
+
+        private static string LineStartText(TextPointer line)
+        {
+            return line.GetInsertionPosition(LogicalDirection.Forward).GetTextInRun(LogicalDirection.Forward);
+        }
+
+        private List<TextPointer> MarkdownLineStarts()
+        {
             var lines = new List<TextPointer>();
             foreach (var paragraph in Document.Blocks.OfType<Paragraph>())
             {
@@ -122,31 +169,17 @@ namespace WorkDesk
                 lines.AddRange(paragraph.Inlines.OfType<LineBreak>().Select(line => line.ElementEnd));
             }
             if (lines.Count == 0) lines.Add(CaretPosition);
-            int first = Math.Max(0, lines.FindLastIndex(line => line.CompareTo(Selection.Start) <= 0));
-            var selected = lines.Skip(first).TakeWhile((line, index) => index == 0 || line.CompareTo(Selection.End) < 0).ToArray();
-            bool remove = selected.All(StartsWithBullet);
-            LockCurrentUndoUnit();
-            BeginChange();
-            try
-            {
-                foreach (var line in selected.Reverse())
-                {
-                    if (remove)
-                    {
-                        var content = line.GetInsertionPosition(LogicalDirection.Forward);
-                        new TextRange(content, content.GetPositionAtOffset(2)).Text = "";
-                    }
-                    else if (!StartsWithBullet(line)) line.InsertTextInRun("- ");
-                }
-            }
-            finally { EndChange(); }
-            LockCurrentUndoUnit();
+            return lines;
         }
 
-        private static bool StartsWithBullet(TextPointer line)
+        private int MarkdownLineIndex(List<TextPointer> lines)
         {
-            var text = line.GetInsertionPosition(LogicalDirection.Forward);
-            return text.GetTextInRun(LogicalDirection.Forward).StartsWith("- ", StringComparison.Ordinal);
+            return Math.Max(0, lines.FindLastIndex(line => line.CompareTo(Selection.Start) <= 0));
+        }
+
+        private IEnumerable<TextPointer> SelectedMarkdownLines(List<TextPointer> lines, int first)
+        {
+            return lines.Skip(first).TakeWhile((line, index) => index == 0 || line.CompareTo(Selection.End) < 0);
         }
 
         internal void InsertImageFile(string path)
@@ -213,7 +246,8 @@ namespace WorkDesk
             foreach (var paragraph in Document.Blocks.OfType<Paragraph>())
             {
                 if (!first) text.Append('\n');
-                AppendInlines(paragraph.Inlines, text, images);
+                if (IsLive) text.Append(ReadLiveLine(paragraph, images));
+                else AppendInlines(paragraph.Inlines, text, images);
                 first = false;
             }
             return text.ToString().Replace("\r\n", "\n").Replace('\r', '\n');
@@ -242,31 +276,23 @@ namespace WorkDesk
         {
             LockCurrentUndoUnit();
             BeginChange();
-            try { Load(markdown, images, false); CaretPosition = Document.ContentEnd; }
+            try { Load(markdown, images); CaretPosition = Document.ContentEnd; }
             finally { EndChange(); }
             LockCurrentUndoUnit();
         }
 
-        private void Load(string markdown, List<SummaryImage> images, bool preview)
+        private void Load(string markdown, List<SummaryImage> images)
         {
             Document.Blocks.Clear();
-            var paragraph = new Paragraph();
-            Document.Blocks.Add(paragraph);
             var byId = (images ?? new List<SummaryImage>()).ToDictionary(image => image.Id);
-            if (!preview)
+            if (IsLive)
             {
-                AppendImages(paragraph.Inlines, markdown, byId);
+                LoadLive(markdown, byId);
                 return;
             }
-            var lines = markdown.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
-            for (int i = 0; i < lines.Length; i++)
-            {
-                if (i > 0) paragraph.Inlines.Add(new LineBreak());
-                var line = lines[i];
-                if (line.StartsWith("- [x] ", StringComparison.Ordinal)) line = "☑  " + line.Substring(6);
-                else if (line.StartsWith("- ", StringComparison.Ordinal)) line = "•  " + line.Substring(2);
-                AppendPreview(paragraph.Inlines, line, byId, 0);
-            }
+            var paragraph = new Paragraph();
+            Document.Blocks.Add(paragraph);
+            AppendImages(paragraph.Inlines, markdown, byId);
         }
 
         private void AppendImages(InlineCollection inlines, string markdown, Dictionary<string, SummaryImage> images)
@@ -291,50 +317,6 @@ namespace WorkDesk
                 if (i > 0) inlines.Add(new LineBreak());
                 if (lines[i].Length > 0) inlines.Add(new Run(lines[i]));
             }
-        }
-
-        private void AppendPreview(InlineCollection inlines, string text, Dictionary<string, SummaryImage> images, int depth)
-        {
-            int position = 0;
-            if (depth < 6)
-            {
-                foreach (Match match in PreviewInline.Matches(text))
-                {
-                    if (match.Index > position) AppendImages(inlines, text.Substring(position, match.Index - position), images);
-                    var span = new Span();
-                    string content;
-                    if (match.Groups["both"].Success)
-                    {
-                        span.FontWeight = FontWeights.Bold;
-                        span.FontStyle = FontStyles.Italic;
-                        content = match.Groups["both"].Value;
-                    }
-                    else if (match.Groups["bold"].Success)
-                    {
-                        span.FontWeight = FontWeights.Bold;
-                        content = match.Groups["bold"].Value;
-                    }
-                    else if (match.Groups["italic"].Success)
-                    {
-                        span.FontStyle = FontStyles.Italic;
-                        content = match.Groups["italic"].Value;
-                    }
-                    else if (match.Groups["underline"].Success)
-                    {
-                        span.TextDecorations = TextDecorations.Underline;
-                        content = match.Groups["underline"].Value;
-                    }
-                    else
-                    {
-                        span.TextDecorations = TextDecorations.Strikethrough;
-                        content = match.Groups["strike"].Value;
-                    }
-                    AppendPreview(span.Inlines, content, images, depth + 1);
-                    inlines.Add(span);
-                    position = match.Index + match.Length;
-                }
-            }
-            if (position < text.Length) AppendImages(inlines, text.Substring(position), images);
         }
 
         private Border MakeFigure(SummaryImage attachment)
@@ -382,11 +364,16 @@ namespace WorkDesk
 
         private SummaryImage SelectedImage()
         {
-            foreach (var paragraph in Document.Blocks.OfType<Paragraph>())
-                foreach (var inline in paragraph.Inlines.OfType<InlineUIContainer>())
-                    if (inline.Tag is SummaryImage && Selection.Start.CompareTo(inline.ElementStart) <= 0 &&
-                        Selection.End.CompareTo(inline.ElementEnd) >= 0)
+            if (!Selection.IsEmpty)
+            {
+                for (var position = Selection.Start; position != null && position.CompareTo(Selection.End) < 0;
+                    position = position.GetNextContextPosition(LogicalDirection.Forward))
+                {
+                    var inline = position.GetAdjacentElement(LogicalDirection.Forward) as InlineUIContainer;
+                    if (inline != null && inline.Tag is SummaryImage && Selection.End.CompareTo(inline.ElementEnd) >= 0)
                         return (SummaryImage)inline.Tag;
+                }
+            }
             return null;
         }
 

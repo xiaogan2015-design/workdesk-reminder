@@ -164,6 +164,7 @@ namespace WorkDesk
         private readonly CheckBox todayFocus = new CheckBox { Content = "设为今日重点" };
         private readonly ComboBox quadrant = new ComboBox { ItemsSource = MainWindow.QuadrantLabels };
         private readonly TextBox title = new TextBox { MaxLength = 120 };
+        private readonly TaskGroupPicker group;
         private readonly SummaryEditor notes;
         private readonly CheckBox scheduled = new CheckBox { Content = "设置截止时间" };
         private readonly CheckBox completed = new CheckBox { Content = "记录为已完成" };
@@ -193,7 +194,7 @@ namespace WorkDesk
 
             title.Text = original.Title ?? "";
             notes = new SummaryEditor(new WorkSummary { Text = original.Notes ?? "", Images = original.Images },
-                message => error.Text = message) { MinHeight = 100, Height = 160, Style = Ui.Style("SummarySurface") };
+                message => error.Text = message) { MinHeight = 128, Height = 160, Style = Ui.Style("SummarySurface") };
             Ui.UseEditorFont(title);
             Ui.UseEditorFont(notes);
             lead.Text = original.LeadMinutes.ToString(CultureInfo.InvariantCulture);
@@ -207,6 +208,8 @@ namespace WorkDesk
             heading.SetResourceReference(TextBlock.FontSizeProperty, "NumberSize");
             form.Children.Add(heading);
             Ui.Label(form, "事项标题", title);
+            group = new TaskGroupPicker(owner.State.TaskGroupNames(), original.GroupName, name => owner.DeleteTaskGroup(this, name));
+            Ui.Label(form, "分组（选填）", group);
             var detailPanel = new StackPanel();
             Ui.Label(detailPanel, "事项详情（选填）", notes);
             ((TextBlock)detailPanel.Children[0]).Margin = new Thickness(0, 0, 0, 8);
@@ -300,7 +303,7 @@ namespace WorkDesk
                 if (!IsLoaded || scroll.ViewportHeight <= 0) return;
                 double otherHeight = form.DesiredSize.Height - notes.DesiredSize.Height + card.Padding.Top + card.Padding.Bottom +
                     card.BorderThickness.Top + card.BorderThickness.Bottom + card.Margin.Top + card.Margin.Bottom;
-                double height = Math.Max(160, scroll.ViewportHeight - otherHeight);
+                double height = Math.Max(notes.MinHeight, scroll.ViewportHeight - otherHeight);
                 if (Math.Abs(notes.Height - height) > 1) notes.Height = height;
             };
         }
@@ -336,6 +339,7 @@ namespace WorkDesk
             }
             var result = original.Copy();
             result.Title = name;
+            result.GroupName = group.GroupName;
             var images = new List<SummaryImage>();
             result.Notes = notes.ReadMarkdown(images).Trim();
             if (result.Notes.Length > 40000) { error.Text = "事项详情最多可保存 40000 个字符。"; return; }

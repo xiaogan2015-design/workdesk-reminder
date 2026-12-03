@@ -19,7 +19,7 @@ namespace WorkDesk
         private static int assertions;
 
         [STAThread]
-        public static int Main()
+        public static int Main(string[] args)
         {
             var folder = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "WorkDesk.Desktop." + Guid.NewGuid().ToString("N"));
             var store = new StateStore(folder);
@@ -27,7 +27,8 @@ namespace WorkDesk
             {
                 var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
                 Program.LoadTheme(app);
-                Run(store);
+                if (args.Contains("--groups")) CheckTaskGroupVisuals(store);
+                else Run(store);
                 app.Shutdown();
                 Console.WriteLine("Passed {0} desktop checks.", assertions);
                 return 0;
@@ -96,7 +97,7 @@ namespace WorkDesk
                     narrowWidth + "/" + shortHeight + " -> " + detailEditor.ActualWidth + "/" + detailEditor.ActualHeight +
                     " window " + editor.ActualHeight);
                 Check(Find<TextBox>(editor, "截止时间").Text == "18:00", "New tasks use the default 18:00 deadline.");
-                Click(Descendants<Button>(editor).Single(b => (string)b.Content == "保存事项"));
+                Click(Descendants<Button>(editor).Single(b => b.Content as string == "保存事项"));
                 Check(Descendants<TextBlock>(editor).Any(t => t.Text == "请输入事项标题。"), "Blank titles stay in the editor.");
                 Find<TextBox>(editor, "事项标题").Text = "核对计划";
                 SetBody(Find<SummaryEditor>(editor, "事项详情（选填）"), "两条说明\n续行");
@@ -106,12 +107,12 @@ namespace WorkDesk
                 Check(date.IsDropDownOpen, "The redesigned date field opens its calendar.");
                 date.IsDropDownOpen = false;
                 Find<TextBox>(editor, "截止时间").Text = "25:99";
-                Click(Descendants<Button>(editor).Single(b => (string)b.Content == "保存事项"));
+                Click(Descendants<Button>(editor).Single(b => b.Content as string == "保存事项"));
                 Check(Descendants<TextBlock>(editor).Any(t => t.Text.StartsWith("请选择有效的截止")), "Invalid deadlines stay in the editor.");
                 Descendants<CheckBox>(editor).Single(c => (string)c.Content == "设置截止时间").IsChecked = false;
                 Find<CheckBox>(editor, "设为今日重点").IsChecked = true;
                 Find<ComboBox>(editor, "四象限分类").SelectedIndex = (int)TaskQuadrant.Schedule;
-                Click(Descendants<Button>(editor).Single(b => (string)b.Content == "保存事项"));
+                Click(Descendants<Button>(editor).Single(b => b.Content as string == "保存事项"));
             });
             Check(window.State.Tasks.Single().Title == "核对计划" && !window.State.Tasks[0].DueUtc.HasValue, "Save creates an unscheduled item.");
             Check(window.Element<TextBlock>("PendingCount").Text == "1" && rows.Children.Count == 1, "Saving refreshes the dashboard.");
@@ -133,7 +134,7 @@ namespace WorkDesk
                     "Editing a task displays its saved planning settings.");
                 Find<CheckBox>(editor, "设为今日重点").IsChecked = false;
                 Find<ComboBox>(editor, "四象限分类").SelectedIndex = (int)TaskQuadrant.Delegate;
-                Click(Descendants<Button>(editor).Single(b => (string)b.Content == "保存事项"));
+                Click(Descendants<Button>(editor).Single(b => b.Content as string == "保存事项"));
             });
             Check(store.Load().FocusItems(DateTime.Today).Length == 0 &&
                 store.Load().Tasks.Single().Quadrant == TaskQuadrant.Delegate,
@@ -157,7 +158,7 @@ namespace WorkDesk
             WithEditor((Border)rows.Children[0], editor => {
                 Find<DatePicker>(editor, "完成日期").SelectedDate = prior;
                 Find<TextBox>(editor, "完成时间").Text = "15:30";
-                Click(Descendants<Button>(editor).Single(b => (string)b.Content == "保存事项"));
+                Click(Descendants<Button>(editor).Single(b => b.Content as string == "保存事项"));
             });
             Check(window.State.Tasks[0].CompletedUtc.Value.ToLocalTime() == prior.AddHours(15.5), "Editing records the manually selected time.");
             Check(window.Element<TextBlock>("CompletedCount").Text == "0", "Today's count uses the actual completion date.");
@@ -170,7 +171,7 @@ namespace WorkDesk
             Check(reopened.Element<TextBlock>("PendingCount").Text == "1", "Opening a fresh window loads the saved pending state.");
             WithEditor(reopened.Element<Button>("NewTask"), editor => {
                 Find<TextBox>(editor, "事项标题").Text = "临时事项";
-                Click(Descendants<Button>(editor).Single(b => (string)b.Content == "保存事项"));
+                Click(Descendants<Button>(editor).Single(b => b.Content as string == "保存事项"));
             });
             CheckDeletePrompt(reopened, store, false);
             Check(reopened.State.Tasks.Count == 2 && store.Load().Tasks.Count == 2, "Canceling the delete prompt preserves the task.");
@@ -192,6 +193,214 @@ namespace WorkDesk
             CheckHorizontalScrollbar();
             CheckTaskDetails(store);
             CheckContentTransfer(store);
+            CheckTaskGroups(store);
+        }
+
+        private static void CheckTaskGroups(StateStore store)
+        {
+            var state = new WorkState { Appearance = new AppearanceSettings { Palette = ThemeColor.SoftMist, Layout = WorkspaceStyle.Lines } };
+            state.Tasks.AddRange(new[] {
+                new WorkItem { Title = "交付核对", GroupName = "项目交付", DueUtc = DateTime.Today.AddHours(-2).ToUniversalTime() },
+                new WorkItem { Title = "客户对齐", GroupName = "项目交付", DueUtc = DateTime.Today.AddHours(23).ToUniversalTime() },
+                new WorkItem { Title = "内部讨论", GroupName = "团队协作" },
+                new WorkItem { Title = "整理旧截图" },
+                new WorkItem { Title = "旧会议纪要", GroupName = "团队协作", Notes = "原归档详情", ArchivedUtc = DateTime.UtcNow }
+            });
+            store.Save(state);
+            var window = new MainWindow(store, store.Load()) { Width = 1100 };
+            window.Show();
+            window.UpdateLayout();
+            var rows = window.Element<StackPanel>("TaskRows");
+            string[] groupNames = { "分组：项目交付", "分组：团队协作", "分组：未分组" };
+            Check(Descendants<Button>(rows).Select(AutomationProperties.GetName).SequenceEqual(groupNames),
+                "Workspaces with groups use the grouped view by default and put ungrouped items last.");
+            var delivery = Find<Button>(rows, groupNames[0]);
+            Check(AutomationProperties.GetItemStatus(delivery) == "已展开，2 项" &&
+                Descendants<Border>(rows).Where(row => AutomationProperties.GetName(row).StartsWith("编辑事项："))
+                    .Take(2).Select(AutomationProperties.GetName).SequenceEqual(new[] { "编辑事项：交付核对", "编辑事项：客户对齐" }),
+                "Group headings show a count and tasks maintain their normal order inside the group.");
+            Click(delivery);
+            window.RefreshDashboard();
+            Check(AutomationProperties.GetItemStatus(Find<Button>(rows, groupNames[0])) == "已折叠，2 项" &&
+                !Descendants<Border>(rows).Any(row => AutomationProperties.GetName(row) == "编辑事项：交付核对"),
+                "Collapsing one group survives a dashboard refresh.");
+            Click(window.Element<Button>("ToggleTaskGroups"));
+            Check(Descendants<Button>(rows).All(button => AutomationProperties.GetItemStatus(button).StartsWith("已折叠")) &&
+                (string)window.Element<Button>("ToggleTaskGroups").Content == "全部展开", "All displayed groups can be collapsed at once.");
+            Click(window.Element<Button>("ToggleTaskGroups"));
+            Click(window.Element<WrapPanel>("Filters").Children.OfType<Button>().Single(button => (string)button.Content == "今日到期"));
+            Check(Descendants<Button>(rows).Count() == 1 && AutomationProperties.GetItemStatus(Find<Button>(rows, groupNames[0])) == "已展开，1 项",
+                "Only groups with matching tasks appear and show counts for the current filter.");
+            Click(window.Element<WrapPanel>("Filters").Children.OfType<Button>().First());
+            Click(window.Element<Button>("FlatTasks"));
+            Check(store.Load().Appearance.GroupTaskRows == false && rows.Children.Count == 4 &&
+                Descendants<TextBlock>(rows).Any(text => text.Text == "项目交付"), "Flat view shows group labels and saves the view preference.");
+            Click(window.Element<Button>("GroupedTasks"));
+
+            WithEditor(window.Element<Button>("NewTask"), editor => {
+                Click(Find<Button>(editor, "选择事项分组"));
+                var search = Find<TextBox>(editor, "搜索或新建分组");
+                search.Text = "团队";
+                editor.UpdateLayout();
+                Check(Find<Button>(editor, "分组选项：团队协作").IsVisible &&
+                    !Descendants<Button>(editor).Any(button => AutomationProperties.GetName(button) == "分组选项：项目交付"),
+                    "Searching the group picker filters existing options.");
+                search.Text = "团队协作";
+                Check(Find<Button>(editor, "临时新建分组").Visibility == Visibility.Collapsed,
+                    "An exact group match does not offer a duplicate group.");
+                search.Text = "新客户";
+                Check((string)Find<Button>(editor, "临时新建分组").Content == "＋ 新建分组",
+                    "The picker uses a short create-group action label.");
+                search.Text = "团队协作";
+                Click(Find<Button>(editor, "分组选项：团队协作"));
+                Check(Find<TaskGroupPicker>(editor, "分组（选填）").GroupName == "团队协作", "Selecting a search result fills the group field.");
+                Click(Find<Button>(editor, "选择事项分组"));
+                search.Text = "取消的分组";
+                Click(Find<Button>(editor, "临时新建分组"));
+                editor.Close();
+            });
+            Check(!store.Load().TaskGroupNames().Contains("取消的分组"), "Closing a draft never creates its proposed group.");
+            WithEditor(window.Element<Button>("NewTask"), editor => {
+                Find<TextBox>(editor, "事项标题").Text = "准备客户演示";
+                Click(Find<Button>(editor, "选择事项分组"));
+                Find<TextBox>(editor, "搜索或新建分组").Text = "客户演示";
+                Click(Find<Button>(editor, "临时新建分组"));
+                Check(!window.State.TaskGroupNames().Contains("客户演示"), "Creating a draft group leaves live state untouched until save.");
+                Click(Descendants<Button>(editor).Single(button => button.Content as string == "保存事项"));
+            });
+            window.UpdateLayout();
+            Check(store.Load().Tasks.Single(task => task.Title == "准备客户演示").GroupName == "客户演示" &&
+                Find<Button>(rows, "分组：客户演示").IsVisible, "Saving the task creates its group and immediately shows it in the workbench.");
+            WithEditor(Find<Border>(rows, "编辑事项：准备客户演示"), editor => {
+                Check(Find<TaskGroupPicker>(editor, "分组（选填）").GroupName == "客户演示", "Editing an existing task restores its group selection.");
+                Click(Find<Button>(editor, "选择事项分组"));
+                Click(Find<Button>(editor, "分组选项：未分组"));
+                Click(Descendants<Button>(editor).Single(button => button.Content as string == "保存事项"));
+            });
+            var saved = store.Load();
+            Check(saved.Tasks.Single(task => task.Title == "准备客户演示").GroupName == null &&
+                saved.TaskGroupNames().Contains("客户演示") && saved.Appearance.GroupTaskRows == true,
+                "Removing a task from a group leaves the group available and persists the grouped view.");
+            var searchResult = TaskSearchResult.Find(store, saved, "项目交付", TaskSearchScope.CurrentAndArchive, null,
+                System.Threading.CancellationToken.None);
+            Check(searchResult.Hits.Count == 2, "Task search finds matching group names.");
+
+            WithEditor(Find<Border>(rows, "编辑事项：内部讨论"), editor => {
+                var picker = Find<TaskGroupPicker>(editor, "分组（选填）");
+                Find<TextBox>(editor, "事项标题").Text = "尚未保存的标题";
+                Click(Find<Button>(editor, "选择事项分组"));
+                Check(!Descendants<Button>(editor).Any(button => AutomationProperties.GetName(button) == "删除分组：未分组"),
+                    "Only existing groups offer removal in the picker.");
+                var remove = Find<Button>(editor, "删除分组：团队协作");
+                editor.UpdateLayout();
+                var option = Find<Button>(editor, "分组选项：团队协作");
+                var choice = (Border)((DockPanel)option.Parent).Parent;
+                Check(Math.Abs(remove.TranslatePoint(new Point(0, remove.ActualHeight / 2), editor).Y -
+                    option.TranslatePoint(new Point(0, option.ActualHeight / 2), editor).Y) < 1,
+                    "The group delete button is vertically centered inside its option row.");
+                Check(remove.TranslatePoint(new Point(remove.ActualWidth, 0), choice).X <= choice.ActualWidth &&
+                    remove.Foreground is SolidColorBrush && ((SolidColorBrush)remove.Foreground).Color.R > 140,
+                    "The red delete button sits inside the group option outline.");
+                CheckTaskGroupDeletePrompt(editor, remove, false);
+                Check(picker.GroupName == "团队协作" && store.Load().ArchivedTasks().Single().GroupName == "团队协作",
+                    "Canceling the group prompt preserves the selected group and archived records.");
+                CheckTaskGroupDeletePrompt(editor, remove, true);
+                Check(picker.GroupName == null && Find<TextBox>(editor, "事项标题").Text == "尚未保存的标题" &&
+                    !Descendants<Button>(editor).Any(button => AutomationProperties.GetName(button) == "分组选项：团队协作"),
+                    "Confirming the picker deletion updates its selection and keeps the task draft open.");
+            });
+            var afterDelete = store.Load();
+            var archived = afterDelete.ArchivedTasks().Single();
+            Check(afterDelete.Tasks.Single(task => task.Title == "内部讨论").GroupName == null &&
+                archived.GroupName == null && archived.ArchivedUtc.HasValue && archived.Notes == "原归档详情" &&
+                !afterDelete.TaskGroupNames().Contains("团队协作") && saved.ArchivedTasks().Single().GroupName == "团队协作",
+                "Deleting a group immediately ungroups active and archived items, preserves their content and leaves the old archive snapshot readable.");
+
+            Click(window.Element<Button>("SettingsNav"));
+            var nameBox = Find<TextBox>(window, "新分组名称");
+            var addGroup = Descendants<Button>(window).Single(button => button.Content as string == "新增分组");
+            nameBox.Text = "  Settings-Team  ";
+            Click(addGroup);
+            Check(store.Load().TaskGroupNames().Contains("Settings-Team"), "Settings can save a new empty group.");
+            nameBox.Text = "settings-team";
+            Click(addGroup);
+            Check(store.Load().TaskGroupNames().Count(name => String.Equals(name, "Settings-Team", StringComparison.OrdinalIgnoreCase)) == 1 &&
+                Descendants<TextBlock>(window).Any(label => label.Text == "已有同名分组。"),
+                "Settings prevents duplicate group names regardless of case.");
+            CheckTaskGroupDeletePrompt(window, Find<Button>(window, "删除分组：Settings-Team"), true);
+            Check(!store.Load().TaskGroupNames().Contains("Settings-Team") &&
+                !Descendants<Button>(window).Any(button => AutomationProperties.GetName(button) == "删除分组：Settings-Team"),
+                "Settings can remove a saved empty group and refreshes its list.");
+            window.Close();
+            foreach (WorkspaceStyle style in Enum.GetValues(typeof(WorkspaceStyle)))
+            {
+                saved = store.Load();
+                saved.Appearance.Layout = style;
+                var reopened = new MainWindow(store, saved) { Width = 848 };
+                reopened.Show();
+                reopened.UpdateLayout();
+                var card = reopened.Element<Border>("TaskCard");
+                var mode = reopened.Element<Button>("ToggleTaskGroups");
+                Check(mode.IsVisible && mode.TranslatePoint(new Point(mode.ActualWidth, 0), card).X <= card.ActualWidth &&
+                    Find<Border>(reopened.Element<StackPanel>("TaskRows"), "编辑事项：内部讨论").IsVisible,
+                    "The grouped controls and task rows fit the narrow workbench in layout " + style + ".");
+                reopened.Close();
+            }
+        }
+
+        private static void CheckTaskGroupVisuals(StateStore store)
+        {
+            var state = new WorkState { Appearance = new AppearanceSettings { Palette = ThemeColor.SoftMist, Layout = WorkspaceStyle.Lines } };
+            state.Tasks.Add(new WorkItem { Title = "交付核对", GroupName = "项目交付" });
+            state.TaskGroups = new List<string> { "项目交付", "团队协作" };
+            store.Save(state);
+            var window = new MainWindow(store, store.Load());
+            window.Show();
+            window.UpdateLayout();
+            WithEditor(window.Element<Button>("NewTask"), editor => {
+                Click(Find<Button>(editor, "选择事项分组"));
+                var option = Find<Button>(editor, "分组选项：项目交付");
+                var remove = Find<Button>(editor, "删除分组：项目交付");
+                editor.UpdateLayout();
+                var outline = (Border)((DockPanel)option.Parent).Parent;
+                Check(remove.TranslatePoint(new Point(remove.ActualWidth, 0), outline).X <= outline.ActualWidth &&
+                    Math.Abs(remove.TranslatePoint(new Point(0, remove.ActualHeight / 2), outline).Y -
+                        option.TranslatePoint(new Point(0, option.ActualHeight / 2), outline).Y) < 1,
+                    "The delete button is centered inside the group option outline.");
+                Check(remove.Foreground is SolidColorBrush && ((SolidColorBrush)remove.Foreground).Color == Color.FromRgb(0xB4, 0x3C, 0x4D),
+                    "The group delete button uses red text.");
+                Find<TextBox>(editor, "搜索或新建分组").Text = "客户演示";
+                Check((string)Find<Button>(editor, "临时新建分组").Content == "＋ 新建分组",
+                    "The create action has the requested label.");
+            });
+            Click(window.Element<Button>("SettingsNav"));
+            var settingsRemove = Find<Button>(window, "删除分组：项目交付");
+            var item = (Border)((DockPanel)settingsRemove.Parent).Parent;
+            Check(Descendants<TextBlock>(item).Any(label => label.Text == "项目交付" && label.FontWeight == FontWeights.SemiBold) &&
+                Descendants<TextBlock>(item).Any(label => label.Text == "1 项"),
+                "Settings show a bold group name and its item count in a compact row.");
+            window.Close();
+        }
+
+        private static void CheckTaskGroupDeletePrompt(Window owner, Button remove, bool confirm)
+        {
+            Exception failure = null;
+            owner.Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(delegate {
+                var prompt = Application.Current.Windows.OfType<DeskPrompt>().SingleOrDefault();
+                try
+                {
+                    Check(prompt != null && prompt.Owner == owner &&
+                        Descendants<TextBlock>(prompt).Any(block => block.Text.Contains("未分组") && block.Text.Contains("已归档")),
+                        "Group deletion uses an owned confirmation explaining what happens to the items.");
+                    var cancel = Descendants<Button>(prompt).Single(button => button.Content as string == "取消");
+                    Check(cancel.IsDefault && cancel.IsCancel, "The group deletion confirmation defaults to cancel.");
+                    Click(confirm ? Descendants<Button>(prompt).Single(button => button.Content as string == "删除分组") : cancel);
+                }
+                catch (Exception ex) { failure = ex; }
+                finally { if (prompt != null && prompt.IsVisible) prompt.Close(); }
+            }));
+            Click(remove);
+            if (failure != null) throw new InvalidOperationException("Group deletion prompt check failed.", failure);
         }
 
         private static void CheckContentTransfer(StateStore store)
@@ -422,7 +631,7 @@ namespace WorkDesk
             {
                 var trayMenu = (System.Windows.Forms.ContextMenuStrip)typeof(DesktopHost)
                     .GetField("menu", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).GetValue(host);
-                Check(trayMenu.Font.Size >= 16 && trayMenu.Items.OfType<System.Windows.Forms.ToolStripMenuItem>()
+                Check(trayMenu.Font.Size >= 16 && trayMenu.Font.Bold && trayMenu.Items.OfType<System.Windows.Forms.ToolStripMenuItem>()
                     .All(item => item.Height >= 46 && System.Windows.Forms.TextRenderer.MeasureText(item.Text, trayMenu.Font).Width < item.Width - 50),
                     "The tray menu uses larger text and fits both labels in taller menu items.");
                 Click(window.Element<Button>("SettingsNav"));
@@ -817,11 +1026,9 @@ namespace WorkDesk
             Check(!fill.IsEnabled && editor.ReadMarkdown() == todayChecklist &&
                 reloaded.HasUnsavedSummary && store.Load().FindSummary(today, false) == null,
                 "Manual fill restores all of today's completions in a checked, unsaved Markdown draft.");
-            var preview = Descendants<Button>(reloaded).Single(button => button.Content as string == "预览");
-            Click(preview);
-            Check(Find<SummaryEditor>(reloaded, "总结格式预览").ReadMarkdown().StartsWith("☑  当天完成"),
-                "The summary preview displays a checked box for a completed task.");
-            Click(preview);
+            Check(editor.IsLive && Descendants<CheckBox>(editor).Any(box =>
+                AutomationProperties.GetName(box) == "总结任务复选框" && box.IsChecked == true),
+                "The live summary displays a checked box for a completed task.");
             Check(editor.Undo() && String.IsNullOrWhiteSpace(editor.ReadMarkdown()), "Undo restores the blank draft after manual fill.");
             Check(fill.IsEnabled, "Undoing manual fill makes the button available again.");
             SetBody(editor, "");
@@ -853,23 +1060,47 @@ namespace WorkDesk
         {
             var date = DateTime.Today.AddDays(-5);
             var window = new MainWindow(store, store.Load());
+            window.Width = 1680;
             window.Show();
             window.OpenSummary(date, false);
+            window.UpdateLayout();
             var editor = Find<SummaryEditor>(window, "总结正文");
+            var live = Descendants<RadioButton>(window).Single(button => (string)button.Content == "实时状态");
+            var source = Descendants<RadioButton>(window).Single(button => (string)button.Content == "MD 编辑状态");
+            Check(live.IsChecked == true && !editor.IsReadOnly, "Summaries open in editable live mode.");
             var colors = Find<ComboBox>(window, "编辑纸色");
+            var bold = Find<Button>(window, "粗体");
+            double toolCenter = bold.TranslatePoint(new Point(0, bold.ActualHeight / 2), window).Y;
+            Check(new FrameworkElement[] { colors, live, source }.All(control =>
+                Math.Abs(control.TranslatePoint(new Point(0, control.ActualHeight / 2), window).Y - toolCenter) < 1.1),
+                "The summary controls share the vertical center of the toolbar row.");
+            window.Width = 880;
+            window.UpdateLayout();
+            Check(Math.Abs(live.TranslatePoint(new Point(0, live.ActualHeight / 2), window).Y -
+                source.TranslatePoint(new Point(0, source.ActualHeight / 2), window).Y) < 1.1,
+                "The edit mode options stay aligned when the toolbar wraps.");
+            window.Width = 1680;
+            window.UpdateLayout();
+            Click(bold);
+            Check(SummaryToolActive(window, "粗体"), "Live bold highlights immediately at the typing position.");
+            Click(bold);
+            Check(!SummaryToolActive(window, "粗体"), "Toggling the live typing format again clears its highlight.");
+            source.IsChecked = true;
             colors.SelectedIndex = 1;
             Check(!window.HasUnsavedSummary, "Changing the paper color does not edit the Markdown.");
 
             SetBody(editor, "需要核对");
             var run = editor.Document.Blocks.OfType<Paragraph>().First().Inlines.OfType<Run>().First();
             editor.Selection.Select(run.ContentStart, run.ContentEnd);
-            var bold = Find<Button>(window, "粗体");
             Click(bold);
-            Check(editor.ReadMarkdown() == "**需要核对**", "The bold button adds Markdown delimiters around the selection.");
+            Check(editor.ReadMarkdown() == "**需要核对**" && SummaryToolActive(window, "粗体"),
+                "Markdown bold highlights the selected, newly formatted content.");
             Click(bold);
-            Check(editor.ReadMarkdown() == "需要核对", "Applying the same style again removes the delimiters.");
+            Check(editor.ReadMarkdown() == "需要核对" && !SummaryToolActive(window, "粗体"),
+                "Removing Markdown bold clears its highlight.");
             SetBody(editor, "");
             Click(bold);
+            Check(SummaryToolActive(window, "粗体"), "Markdown bold highlights immediately at the typing position.");
             editor.CaretPosition.InsertTextInRun("这周重点");
             Check(editor.ReadMarkdown() == "**这周重点**", "Without a selection the toolbar puts the caret between the delimiters.");
 
@@ -877,7 +1108,8 @@ namespace WorkDesk
             editor.SelectAll();
             var list = Find<Button>(window, "项目符号");
             Click(list);
-            Check(editor.ReadMarkdown() == "- 第一项\n- 第二项", "The list button applies to all selected logical lines.");
+            Check(editor.ReadMarkdown() == "- 第一项\n- 第二项" && SummaryToolActive(window, "项目符号"),
+                "Markdown bullet formatting is highlighted across the selected logical lines.");
             editor.SelectAll();
             Click(list);
             Check(editor.ReadMarkdown() == "第一项\n第二项", "Reapplying the list removes both prefixes.");
@@ -900,24 +1132,86 @@ namespace WorkDesk
             markdown = editor.ReadMarkdown();
             Check(markdown.EndsWith("**后续" + attachments[0].Marker + "**"), "Applying a style to text and an image preserves the attachment marker.");
 
-            Click(Descendants<Button>(window).Single(button => button.Content as string == "预览"));
-            var preview = Find<SummaryEditor>(window, "总结格式预览");
-            var inlines = preview.Document.Blocks.OfType<Paragraph>().First().Inlines;
+            live.IsChecked = true;
+            var inlines = editor.Document.Blocks.OfType<Paragraph>().First().Inlines;
             var spans = inlines.OfType<Span>().ToArray();
-            Check(preview.IsReadOnly && spans.Length == 5 && spans[0].FontWeight == FontWeights.Bold &&
+            Check(editor.IsLive && !editor.IsReadOnly && spans.Length == 4 && spans[0].FontWeight == FontWeights.Bold &&
                 spans[1].FontStyle == FontStyles.Italic && spans[2].TextDecorations == TextDecorations.Underline &&
-                spans[3].TextDecorations == TextDecorations.Strikethrough && spans[4].Inlines.OfType<InlineUIContainer>().Count() == 1 &&
-                inlines.OfType<Run>().First().Text.StartsWith("•"), "Preview renders the toolbar styles, bullets and the inserted image.");
-            Click(Descendants<Button>(window).Single(button => button.Content as string == "返回编辑"));
-            Check(editor.ReadMarkdown() == markdown, "Returning to edit preserves the original Markdown source.");
+                spans[3].TextDecorations == TextDecorations.Strikethrough &&
+                editor.Document.Blocks.OfType<Paragraph>().Last().Inlines.OfType<Span>().Single().Inlines.OfType<InlineUIContainer>().Count() == 1 &&
+                ((TextBlock)inlines.OfType<InlineUIContainer>().First().Child).Text.StartsWith("•"),
+                "Live mode renders inline styles, bullets and the inserted image.");
+            var inlineToolbarNames = new[] { "粗体", "斜体", "下划线", "删除线" };
+            for (int index = 0; index < spans.Length; index++)
+            {
+                var formattedText = spans[index].Inlines.OfType<Run>().Single();
+                editor.CaretPosition = formattedText.ContentStart.GetPositionAtOffset(1);
+                Check(SummaryToolActive(window, inlineToolbarNames[index]) && SummaryToolActive(window, "项目符号") &&
+                    inlineToolbarNames.Where((name, position) => position != index).All(name => !SummaryToolActive(window, name)),
+                    "The live toolbar follows each inline format and its list prefix as the caret moves. " +
+                    inlineToolbarNames[index] + " " + editor.ActiveFormatting());
+            }
+            source.IsChecked = true;
+            Check(editor.ReadMarkdown() == markdown, "Switching modes preserves the original Markdown source.");
+            live.IsChecked = true;
+
+            var last = editor.Document.Blocks.OfType<Paragraph>().Last();
+            editor.CaretPosition = last.ContentEnd.InsertParagraphBreak();
+            editor.Selection.Text = "现场编辑";
+            Click(Find<Button>(window, "标题"));
+            Check(editor.ReadMarkdown().Split('\n').Last().StartsWith("## ") && SummaryToolActive(window, "标题") &&
+                editor.Document.Blocks.OfType<Paragraph>().Last().FontSize > editor.Document.FontSize,
+                "Heading formatting updates the editable document and Markdown.");
+            Click(Find<Button>(window, "编号列表"));
+            Check(editor.ReadMarkdown().EndsWith("1. 现场编辑") && SummaryToolActive(window, "编号列表") && !SummaryToolActive(window, "标题"),
+                "Switching a heading to numbering updates both line format highlights.");
+            Click(Find<Button>(window, "任务清单"));
+            var taskBox = Find<CheckBox>(editor, "总结任务复选框");
+            Check(editor.ReadMarkdown().EndsWith("- [ ] 现场编辑") && taskBox.IsChecked == false &&
+                SummaryToolActive(window, "任务清单") && !SummaryToolActive(window, "编号列表"),
+                "Checklist highlights the task format before the task is checked.");
+            taskBox.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            Check(editor.ReadMarkdown().EndsWith("- [x] 现场编辑") && Find<CheckBox>(editor, "总结任务复选框").IsChecked == true,
+                "Clicking the live checklist updates the Markdown task.");
+            Check(editor.Undo() && editor.ReadMarkdown().EndsWith("- [ ] 现场编辑"), "Undo restores the unchecked task.");
+            var taskText = editor.Document.Blocks.OfType<Paragraph>().Last().Inlines.OfType<Run>().Single();
+            editor.Selection.Select(taskText.ContentStart, taskText.ContentEnd);
+            Click(bold);
+            Check(editor.ReadMarkdown().EndsWith("- [ ] **现场编辑**"), "The live bold button updates the selected text and Markdown.");
+            editor.InsertSummaryLink("查看", "https://example.com/report(a)");
+            Check(editor.ReadMarkdown().EndsWith("[查看](https://example.com/report%28a%29)") &&
+                editor.Document.Blocks.OfType<Paragraph>().Last().Inlines.OfType<Hyperlink>().Any(),
+                "Inserting a link renders its text and writes an escaped Markdown destination.");
+            var link = editor.Document.Blocks.OfType<Paragraph>().Last().Inlines.OfType<Hyperlink>().Single();
+            editor.CaretPosition = link.Inlines.OfType<Run>().First(runItem => runItem.Text.Length != 0).ContentStart.GetPositionAtOffset(1);
+            Check(SummaryToolActive(window, "链接") && SummaryToolActive(window, "任务清单"),
+                "Live link highlighting follows the caret without clearing the current line format.");
+            markdown = editor.ReadMarkdown();
+            source.IsChecked = true;
+            Check(editor.ReadMarkdown() == markdown, "Live text, formatting, links and images are available in MD edit mode.");
+            var sourceLink = editor.Document.Blocks.OfType<Paragraph>().SelectMany(paragraph => paragraph.Inlines.OfType<Run>())
+                .First(item => item.Text.Contains("[查看]"));
+            editor.CaretPosition = sourceLink.ContentStart.GetPositionAtOffset(sourceLink.Text.IndexOf("[查看]", StringComparison.Ordinal) + 2);
+            Check(SummaryToolActive(window, "链接") && SummaryToolActive(window, "任务清单"),
+                "Markdown mode highlights the link and line format at the caret.");
+            live.IsChecked = true;
             Click(Descendants<Button>(window).Single(button => button.Content as string == "保存总结"));
             var saved = store.Load().FindSummary(date, false);
-            Check(saved.Text == markdown && saved.Images.Single().Id == attachments[0].Id, "Saving keeps the Markdown and existing attachment format.");
+            Check(saved.Text == markdown && saved.Images.Single().ReadPng().SequenceEqual(attachments[0].ReadPng()),
+                "Saving from live mode keeps the Markdown and attachment pixels.");
             window.OpenSummary(date, true);
             window.OpenSummary(date, false);
             Check(Find<SummaryEditor>(window, "总结正文").ReadMarkdown() == markdown &&
                 Find<ComboBox>(window, "编辑纸色").SelectedIndex == 1, "Reopening the report preserves Markdown and the session paper color.");
             window.Close();
+        }
+
+        private static bool SummaryToolActive(MainWindow window, string label)
+        {
+            var button = Find<Button>(window, label);
+            return AutomationProperties.GetItemStatus(button) == "已应用" &&
+                Equals(button.Background, window.FindResource("AccentSoft")) &&
+                Equals(button.Foreground, window.FindResource("AccentInk"));
         }
 
         private static void CheckDeletePrompt(MainWindow window, StateStore store, bool confirm)
@@ -1103,7 +1397,8 @@ namespace WorkDesk
                     "A different day of the same week opens the existing weekly summary.");
                 window.OpenSummary(DateTime.Today, false);
                 var reopened = Find<SummaryEditor>(window, "总结正文");
-                var inline = reopened.Document.Blocks.OfType<Paragraph>().SelectMany(p => p.Inlines.OfType<InlineUIContainer>()).Single();
+                var inline = reopened.Document.Blocks.OfType<Paragraph>().SelectMany(p => p.Inlines.OfType<InlineUIContainer>())
+                    .Single(item => item.Tag is SummaryImage);
                 Check(inline.Tag is SummaryImage && ((Border)inline.Child).Child is Image, "Reopening the report restores the image inside the editor.");
                 var remove = ((Border)inline.Child).ContextMenu.Items.OfType<MenuItem>().Single(item => (string)item.Header == "移除图片");
                 remove.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));

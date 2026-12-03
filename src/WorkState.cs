@@ -14,6 +14,8 @@ namespace WorkDesk
     [DataContract]
     internal sealed class WorkItem
     {
+        internal const int MaxGroupNameLength = 32;
+        internal const string UngroupedLabel = "未分组";
         internal const int MaxLead = 43200;
         [DataMember] public string Id = Guid.NewGuid().ToString("N");
         [DataMember] public string Title;
@@ -26,6 +28,15 @@ namespace WorkDesk
         [DataMember(EmitDefaultValue = false)] public DateTime? ArchivedUtc;
         [DataMember(EmitDefaultValue = false)] public bool AutoArchivePaused;
         [DataMember(EmitDefaultValue = false)] public TaskQuadrant Quadrant;
+        [DataMember(EmitDefaultValue = false)] public string GroupName;
+
+        internal static string NormalizeGroupName(string name)
+        {
+            if (String.IsNullOrWhiteSpace(name)) return null;
+            name = name.Trim();
+            return name.Length <= MaxGroupNameLength && name != UngroupedLabel &&
+                !name.Any(c => Char.IsControl(c) || c == '\u2028' || c == '\u2029') ? name : null;
+        }
 
         public WorkItem Copy()
         {
@@ -228,6 +239,7 @@ namespace WorkDesk
         [DataMember(EmitDefaultValue = false)] public bool HideTaskNotes = false;
         [DataMember(EmitDefaultValue = false)] public bool DisableDoubleClickCreate = false;
         [DataMember(EmitDefaultValue = false)] public bool SeparateExportImages = false;
+        [DataMember(EmitDefaultValue = false)] public bool? GroupTaskRows;
 
         public AppearanceSettings Copy() { return (AppearanceSettings)MemberwiseClone(); }
 
@@ -258,6 +270,7 @@ namespace WorkDesk
     {
         [DataMember] public int Version = 1;
         [DataMember] public List<WorkItem> Tasks = new List<WorkItem>();
+        [DataMember(EmitDefaultValue = false)] internal List<string> TaskGroups;
         [DataMember] public List<WorkSummary> Summaries = new List<WorkSummary>();
         [DataMember] public ReminderSettings Settings = new ReminderSettings();
         [DataMember] public AppearanceSettings Appearance = new AppearanceSettings();
@@ -385,6 +398,41 @@ namespace WorkDesk
             });
         }
 
+        internal List<string> TaskGroupNames()
+        {
+            return (TaskGroups ?? Enumerable.Empty<string>()).Concat(Tasks.Select(task => task.GroupName))
+                .Select(WorkItem.NormalizeGroupName).Where(name => name != null)
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        }
+
+        internal bool RemoveTaskGroup(string name)
+        {
+            name = WorkItem.NormalizeGroupName(name);
+            if (name == null) return false;
+            var names = TaskGroupNames();
+            Predicate<string> matches = value => String.Equals(value, name, StringComparison.OrdinalIgnoreCase);
+            if (names.RemoveAll(matches) == 0) return false;
+            TaskGroups = names;
+            foreach (var task in Tasks.Where(item => matches(item.GroupName))) task.GroupName = null;
+            if (ArchiveMonths != null)
+            {
+                for (int i = 0; i < ArchiveMonths.Count; i++)
+                {
+                    var month = ArchiveMonths[i];
+                    var items = month.Items.Value;
+                    if (!items.Any(item => matches(item.GroupName))) continue;
+                    var updated = items.Select(item => {
+                        if (!matches(item.GroupName)) return item;
+                        var task = item.Copy();
+                        task.GroupName = null;
+                        return task;
+                    }).ToList();
+                    ArchiveMonths[i] = new ArchiveMonth(month.Month, updated);
+                }
+            }
+            return true;
+        }
+
         public IEnumerable<WorkItem> FilterTasks(TaskFilter filter, DateTimeOffset now)
         {
             if (filter == TaskFilter.Archived)
@@ -483,6 +531,7 @@ namespace WorkDesk
         {
             var copy = (WorkState)MemberwiseClone();
             copy.Tasks = copyTasks ? Tasks.Select(t => t.Copy()).ToList() : new List<WorkItem>(Tasks);
+            if (TaskGroups != null) copy.TaskGroups = new List<string>(TaskGroups);
             copy.Summaries = new List<WorkSummary>(Summaries);
             if (ArchiveMonths != null) copy.ArchiveMonths = new List<ArchiveMonth>(ArchiveMonths);
             return copy;
@@ -511,6 +560,8 @@ namespace WorkDesk
 
             if (Backup != null && !Backup.IsValid) Backup = null;
             ValidateTasks(Tasks);
+            var groups = TaskGroupNames();
+            TaskGroups = groups.Count == 0 ? null : groups;
             if (ArchiveMonths != null && (Version != 2 || ArchiveMonths.Any(month => month == null || !month.IsValid) ||
                 ArchiveMonths.Select(month => month.FileId).Distinct().Count() != ArchiveMonths.Count))
                 throw new InvalidDataException("Invalid WorkDesk archive index.");
@@ -541,6 +592,7 @@ namespace WorkDesk
                     String.IsNullOrWhiteSpace(item.Title) || item.LeadMinutes < 0 || item.LeadMinutes > WorkItem.MaxLead)
                     throw new InvalidDataException("Invalid WorkDesk task.");
                 if (!Enum.IsDefined(typeof(TaskQuadrant), item.Quadrant)) item.Quadrant = TaskQuadrant.Unclassified;
+                item.GroupName = WorkItem.NormalizeGroupName(item.GroupName);
                 if (item.Images != null)
                 {
                     var imageIds = new HashSet<string>();

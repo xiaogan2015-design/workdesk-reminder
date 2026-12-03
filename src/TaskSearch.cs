@@ -31,7 +31,7 @@ namespace WorkDesk
             }
         }
 
-        public string Label { get { return Item.Title + "  ·  " + Source; } }
+        public string Label { get { return Item.Title + (Item.GroupName == null ? "" : "  ·  " + Item.GroupName) + "  ·  " + Source; } }
     }
 
     internal sealed class TaskSearchResult
@@ -50,7 +50,8 @@ namespace WorkDesk
                 foreach (var item in items)
                 {
                     cancellation.ThrowIfCancellationRequested();
-                    if ((Matches(item.Title, phrase) || Matches(item.Notes, phrase)) && matched.Add(item.Id))
+                    if ((Matches(item.Title, phrase) || Matches(item.Notes, phrase) ||
+                        Matches(item.GroupName ?? WorkItem.UngroupedLabel, phrase)) && matched.Add(item.Id))
                         result.Hits.Add(new TaskSearchHit(item, file));
                 }
             };

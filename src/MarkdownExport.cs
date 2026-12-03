@@ -247,6 +247,7 @@ namespace WorkDesk
                 {
                     output.Append(item.CompletedUtc.HasValue ? "- [x] " : "- [ ] ").Append(Escape(Normalize(item.Title).Replace('\n', ' '))).Append('\n');
                     output.Append("  - 事项标识：").Append(item.Id).Append('\n');
+                    if (item.GroupName != null) output.Append("  - 分组：").Append(Escape(item.GroupName)).Append('\n');
                     output.Append("  - 状态：").Append(item.CompletedUtc.HasValue ? "已完成" : "待处理").Append('\n');
                     int focusIndex = Array.FindIndex(focus, task => task.Id == item.Id);
                     output.Append("  - 今日重点：").Append(focusIndex >= 0 ? "是" : "否")

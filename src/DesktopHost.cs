@@ -63,7 +63,7 @@ namespace WorkDesk
             this.app = app;
             this.window = window;
             icon = AppearanceIcons.Create(window.State.Appearance, 32);
-            menuFont = new Drawing.Font("Microsoft YaHei UI", Math.Max(16, window.State.Appearance.InterfaceSize), Drawing.GraphicsUnit.Pixel);
+            menuFont = new Drawing.Font("Microsoft YaHei UI", Math.Max(16, window.State.Appearance.InterfaceSize), Drawing.FontStyle.Bold, Drawing.GraphicsUnit.Pixel);
             menu = new Forms.ContextMenuStrip {
                 Font = menuFont,
                 Renderer = new TrayMenuRenderer(), Padding = new Forms.Padding(7),

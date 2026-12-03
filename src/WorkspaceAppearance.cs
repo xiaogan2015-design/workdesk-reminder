@@ -180,7 +180,7 @@ namespace WorkDesk
             foreach (string name in new[] { "TaskListTitle", "FocusTitle", "SummaryTitle", "ScheduleTitle" })
                 Element<TextBlock>(name).SetResourceReference(TextBlock.FontSizeProperty, lines ? "NumberSize" : "SectionSize");
             Element<Grid>("TaskToolbar").Margin = new Thickness(0, 0, 0, lines ? 18 : 12);
-            Element<WrapPanel>("Filters").Margin = new Thickness(0, 0, 0, lines ? 18 : 11);
+            Element<Grid>("TaskFilterBar").Margin = new Thickness(0, 0, 0, lines ? 18 : 11);
             tasks.BorderThickness = new Thickness(1);
             tasks.CornerRadius = new CornerRadius(original || cards ? 14 : compact ? 6 : 11);
             tasks.Padding = compact ? new Thickness(10, 12, 10, 12) : top || cards ? new Thickness(20) : new Thickness(17, 16, 17, 16);
@@ -252,6 +252,7 @@ namespace WorkDesk
             tools.HorizontalAlignment = stacked ? HorizontalAlignment.Left : HorizontalAlignment.Right;
             tools.Margin = stacked ? new Thickness(0, 8, 0, 0) : new Thickness(0);
             search.Width = Math.Min(188, Math.Max(128, Math.Floor(stacked ? available : available - heading)));
+            SizeTaskGroupToolbar();
         }
 
         private void UpdateWorkspaceColumns()
