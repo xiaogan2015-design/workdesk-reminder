@@ -50,8 +50,7 @@
 
 ![界面外观与导入导出设置](docs/images/readme-settings.png)
 
-<details>
-<summary>查看另外四种配色与布局的实拍</summary>
+**另外四种配色与布局实拍**
 
 **中性雾灰 × 顶栏工作台**
 
@@ -68,8 +67,6 @@
 **柔雾蓝灰 × 紧凑表格**
 
 ![柔雾蓝灰配色与紧凑表格布局](docs/images/appearance-examples/current-soft-mist-compact.png)
-
-</details>
 
 默认数据目录是 `%LOCALAPPDATA%\WorkDesk`，可在「设置 → 本地数据与备份」查看或迁移。自动备份可设为每周、每月或自定义间隔；也可以随时导出完整 JSON。
 
