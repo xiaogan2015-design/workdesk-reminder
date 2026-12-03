@@ -377,10 +377,7 @@ namespace WorkDesk
 
         private void Delete(object sender, RoutedEventArgs e)
         {
-            string message = "「" + original.Title + "」将从事项清单移除。此操作无法撤销。";
-            if (((MainWindow)Owner).State.HasTaskChildren(original.Id)) message += "\n子事项会保留并转为普通事项。";
-            var prompt = new DeskPrompt(this, "删除事项？", message, confirm: "删除事项");
-            if (prompt.ShowDialog() != true) return;
+            if (!((MainWindow)Owner).ConfirmTaskDeletion(this, original)) return;
             if (persist(null, false)) DialogResult = true;
             else error.Text = "删除未保存。请检查数据文件的访问权限和磁盘空间后重试。";
         }

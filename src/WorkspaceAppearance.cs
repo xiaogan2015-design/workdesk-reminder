@@ -344,9 +344,10 @@ namespace WorkDesk
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 68 });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength((lines ? 72 : 54) + size * 2) });
             grid.ColumnDefinitions.Add(new ColumnDefinition {
-                Width = lines ? new GridLength(0.9, GridUnitType.Star) : new GridLength(175 + size * 3),
-                MaxWidth = lines ? 175 + size * 3 : Double.PositiveInfinity
+                Width = new GridLength(lines ? 0.9 : 1.25, GridUnitType.Star),
+                MaxWidth = 175 + size * 3
             });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(64) });
             return grid;
         }
 

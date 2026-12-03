@@ -215,19 +215,27 @@ namespace WorkDesk
                 var childCheck = Find<CheckBox>(childRow, "标记完成：收集项目进展");
                 var toggle = Find<Button>(parentRow, "折叠子事项：准备季度复盘");
                 Check(parentRow.TranslatePoint(new Point(), rows).Y < childRow.TranslatePoint(new Point(), rows).Y &&
-                    Descendants<TextBlock>(parentRow).Any(text => text.Text == "1/2 子事项") && childRow.ContextMenu == null,
+                    Descendants<TextBlock>(parentRow).Any(text => text.Text == "1/2 子事项") &&
+                    !Descendants<Button>(childRow).Any(button => AutomationProperties.GetName(button).StartsWith("新建子事项：")),
                     "Each layout places the child after its parent, displays progress, and offers no nesting action on the child.");
                 var parentTitle = Descendants<TextBlock>(parentRow).Single(text => text.Text == parent.Title);
                 var childTitle = Descendants<TextBlock>(childRow).Single(text => text.Text == child.Title);
                 Check(childTitle.TranslatePoint(new Point(), rows).X > parentTitle.TranslatePoint(new Point(), rows).X,
                     "The child title has an indent in each layout.");
+                Check(toggle.TranslatePoint(new Point(), rows).X < Find<CheckBox>(parentRow, "标记完成：准备季度复盘").TranslatePoint(new Point(), rows).X &&
+                    ((TextBlock)Find<Button>(parentRow, "新建子事项：准备季度复盘").Content).Text == "＋" &&
+                    ((TextBlock)Find<Button>(childRow, "删除事项：收集项目进展").Content).Text == "×",
+                    "Every layout places the toggle first and exposes the row actions directly.");
                 Click(toggle);
                 Check(childCheck.Visibility == Visibility.Visible && childRow.Visibility == Visibility.Collapsed,
                     "Collapsing the branch hides its child row.");
                 var filters = window.Element<WrapPanel>("Filters").Children.Cast<Button>().ToArray();
                 Click(filters[(int)TaskFilter.Overdue]);
                 Check(Find<Border>(rows, "编辑事项：收集项目进展").Visibility == Visibility.Visible,
-                    "A collapsed branch cannot hide overdue children.");
+                    "A collapsed branch in Pending does not carry over into the Overdue filter.");
+                Click(Find<Button>(rows, "折叠子事项：准备季度复盘"));
+                Check(Find<Border>(rows, "编辑事项：收集项目进展").Visibility == Visibility.Collapsed,
+                    "The current date filter has an independent, working collapse button.");
                 Click(filters[(int)TaskFilter.Completed]);
                 var completedRow = Find<Border>(rows, "编辑事项：整理关键指标");
                 Check(Descendants<TextBlock>(completedRow).Any(text => text.Text == "所属父事项：准备季度复盘") &&
@@ -263,8 +271,7 @@ namespace WorkDesk
             });
             Check(openedFromEditor && store.Load().Tasks.Count == 3, "The edit window hands off to the child editor after saving, and cancel adds no row.");
             rootRow = Find<Border>(pendingRows, "编辑事项：准备季度复盘");
-            var add = rootRow.ContextMenu.Items.OfType<MenuItem>().Single(item => Equals(item.Header, "新建子事项"));
-            WithEditor(Ui.Button("打开子事项", delegate { add.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)); }), editor => {
+            WithEditor(Find<Button>(rootRow, "新建子事项：准备季度复盘"), editor => {
                 Check(editor.Title == "新建子事项" && Descendants<TextBlock>(editor).Any(text => text.Text == "所属父事项：准备季度复盘"),
                     "The row action opens the child editor with the parent context.");
                 Find<TextBox>(editor, "事项标题").Text = "整理会议纪要";
@@ -282,6 +289,22 @@ namespace WorkDesk
             DismissSubtaskPrompt(desk, delegate { completedChildCheck.IsChecked = false; }, "请先将父事项恢复为待办");
             Check(completedChildCheck.IsChecked == true && store.Load().FindTask(done.Id).CompletedUtc.HasValue,
                 "A child cannot be reopened under a completed parent.");
+            foreach (bool confirm in new[] { false, true })
+            {
+                var delete = Find<Button>(pendingRows, "删除事项：准备季度复盘");
+                bool prompted = false;
+                desk.Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(delegate {
+                    var prompt = Application.Current.Windows.OfType<DeskPrompt>().SingleOrDefault(item => item.Owner == desk);
+                    if (prompt == null) return;
+                    prompted = Descendants<TextBlock>(prompt).Any(text => text.Text.Contains("子事项会保留"));
+                    if (confirm) Click(Descendants<Button>(prompt).Single(button => Equals(button.Content, "删除事项")));
+                    else prompt.Close();
+                }));
+                Click(delete);
+                var saved = store.Load();
+                Check(prompted && (saved.FindTask(parent.Id) == null) == confirm && saved.FindTask(done.Id).ParentId == (confirm ? null : parent.Id),
+                    "Deleting from a row confirms first and detaches children only after confirmation.");
+            }
             desk.Close();
         }
 
@@ -314,7 +337,7 @@ namespace WorkDesk
             window.UpdateLayout();
             var rows = window.Element<StackPanel>("TaskRows");
             string[] groupNames = { "分组：项目交付", "分组：团队协作", "分组：未分组" };
-            Check(Descendants<Button>(rows).Select(AutomationProperties.GetName).SequenceEqual(groupNames),
+            Check(Descendants<Button>(rows).Select(AutomationProperties.GetName).Where(name => name.StartsWith("分组：")).SequenceEqual(groupNames),
                 "Workspaces with groups use the grouped view by default and put ungrouped items last.");
             var delivery = Find<Button>(rows, groupNames[0]);
             Check(AutomationProperties.GetItemStatus(delivery) == "已展开，2 项" &&
@@ -331,7 +354,8 @@ namespace WorkDesk
                 (string)window.Element<Button>("ToggleTaskGroups").Content == "全部展开", "All displayed groups can be collapsed at once.");
             Click(window.Element<Button>("ToggleTaskGroups"));
             Click(window.Element<WrapPanel>("Filters").Children.OfType<Button>().Single(button => (string)button.Content == "今日到期"));
-            Check(Descendants<Button>(rows).Count() == 1 && AutomationProperties.GetItemStatus(Find<Button>(rows, groupNames[0])) == "已展开，1 项",
+            Check(Descendants<Button>(rows).Count(button => AutomationProperties.GetName(button).StartsWith("分组：")) == 1 &&
+                AutomationProperties.GetItemStatus(Find<Button>(rows, groupNames[0])) == "已展开，1 项",
                 "Only groups with matching tasks appear and show counts for the current filter.");
             Click(window.Element<WrapPanel>("Filters").Children.OfType<Button>().First());
             Click(window.Element<Button>("FlatTasks"));
@@ -760,12 +784,12 @@ namespace WorkDesk
                         doubleClickCreate.IsChecked = layout % 2 == 0;
                         Click(apply);
                         window.UpdateLayout();
-                        Check(!Descendants<Button>(rows).Any() && ((Border)rows.Children[0]).Focusable &&
+                        Check(Descendants<Button>(rows).Count() == 2 && ((Border)rows.Children[0]).Focusable &&
                             AutomationProperties.GetName(rows.Children[0]) == "编辑事项：核对工作台布局",
-                            "Every workbench layout offers a focusable task row without an edit button.");
+                            "Every workbench layout offers a focusable row with two separate actions.");
                         var taskLine = (Grid)((Border)rows.Children[0]).Child;
-                        Check(taskLine.ColumnDefinitions.Count == 4 &&
-                            taskLine.Children.Cast<UIElement>().Select(Grid.GetColumn).OrderBy(i => i).SequenceEqual(new[] { 0, 1, 2, 3 }) &&
+                        Check(taskLine.ColumnDefinitions.Count == 5 &&
+                            taskLine.Children.Cast<UIElement>().Select(Grid.GetColumn).OrderBy(i => i).SequenceEqual(new[] { 0, 1, 2, 3, 4 }) &&
                             Descendants<TextBlock>(taskLine).Single(label => label.Text == "核对工作台布局").TextWrapping == TextWrapping.NoWrap &&
                             Descendants<TextBlock>(taskLine).Single(label => label.Text.StartsWith("截止 ")).TextWrapping == TextWrapping.NoWrap,
                             "Every workbench layout keeps title, status and time in one row.");
@@ -868,8 +892,8 @@ namespace WorkDesk
             var cells = (Grid)row.Child;
             var check = Descendants<CheckBox>(cells).Single();
             Check(row.BorderThickness == new Thickness(1) && cells.ColumnDefinitions[0].ActualWidth >= check.DesiredSize.Width &&
-                cells.Children.Cast<UIElement>().Select(Grid.GetColumn).OrderBy(i => i).SequenceEqual(new[] { 0, 1, 2, 3 }),
-                "The outlined row fits its checkbox and aligns title, status, deadline and edit in four columns.");
+                cells.Children.Cast<UIElement>().Select(Grid.GetColumn).OrderBy(i => i).SequenceEqual(new[] { 0, 1, 2, 3, 4 }),
+                "The outlined row fits its checkbox and aligns title, status, deadline and row actions.");
             var search = window.Element<Border>("TaskSearchBox");
             var copy = window.Element<Button>("CopyPlan");
             var export = window.Element<Button>("ExportPlan");
@@ -1044,7 +1068,9 @@ namespace WorkDesk
             state.Tasks.Add(new WorkItem { Title = "当天完成 [评审]", CompletedUtc = today.AddHours(9).ToUniversalTime() });
             state.Tasks.Add(new WorkItem { Title = "昨天完成", CompletedUtc = today.AddDays(-1).AddHours(9).ToUniversalTime() });
             state.Tasks.Add(new WorkItem { Title = "当天截止但未完成", DueUtc = today.AddHours(16).ToUniversalTime() });
-            state.Tasks.Add(new WorkItem { Title = "稍后完成", CompletedUtc = today.AddHours(10).ToUniversalTime() });
+            var summaryParent = new WorkItem { Title = "稍后完成", CompletedUtc = today.AddHours(10).ToUniversalTime() };
+            state.Tasks.Add(summaryParent);
+            state.Tasks.Add(new WorkItem { Title = "已完成的子项", ParentId = summaryParent.Id, CompletedUtc = today.AddHours(8).ToUniversalTime() });
             var otherDay = today.AddDays(-2);
             state.SetSummary(otherDay, false, "保留这份日报", DateTime.UtcNow);
             store.Save(state);
@@ -1059,9 +1085,12 @@ namespace WorkDesk
                 "A weekly report stays blank and does not offer today's completed tasks.");
             window.OpenSummary(today, false);
             var editor = Find<SummaryEditor>(window, "总结正文");
-            const string todayChecklist = "- [x] 当天完成 \\[评审\\]\n- [x] 稍后完成";
+            const string todayChecklist = "- [x] 当天完成 \\[评审\\]\n- [x] 稍后完成\n  - [x] 已完成的子项";
             Check(editor.ReadMarkdown() == todayChecklist,
                 "A legacy clear flag no longer blocks today's completions, which appear in order.");
+            var nestedLine = editor.Document.Blocks.OfType<Paragraph>().Last();
+            Check(nestedLine.Margin.Left > 0 && nestedLine.Inlines.OfType<InlineUIContainer>().Any(icon => icon.Child is CheckBox),
+                "The live summary indents a checked child beneath its parent.");
             Check(window.HasUnsavedSummary && store.Load().FindSummary(today, false) == null, "Prefilled text is an unsaved draft.");
 
             SetBody(editor, "我写的总结");
@@ -1153,7 +1182,7 @@ namespace WorkDesk
             Click(Descendants<Button>(reloaded).Single(button => button.Content as string == fillLabel));
             Click(Descendants<Button>(reloaded).Single(button => button.Content as string == "保存总结"));
             Check(store.Load().FindSummary(today, false).Text == editor.ReadMarkdown() &&
-                editor.ReadMarkdown().Split('\n').Length == 3 && !reloaded.HasUnsavedSummary,
+                editor.ReadMarkdown().Split('\n').Length == 4 && !reloaded.HasUnsavedSummary,
                 "Saving a manually filled daily report persists the checked Markdown.");
             reloaded.Close();
         }

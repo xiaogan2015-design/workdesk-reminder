@@ -24,7 +24,7 @@ namespace WorkDesk
         private const string HeadingPattern = @"^#{1,6} ";
         private const string BulletPattern = @"^[-+*] (?!\[[ xX]\] )";
         private const string NumberPattern = @"^\d+[.)] ";
-        private const string TaskPattern = @"^[-+*] \[[ xX]\] ";
+        private const string TaskPattern = @"^(?: {2})?[-+*] \[[ xX]\] ";
         private const string LinePattern = HeadingPattern + "|" + TaskPattern + "|" + BulletPattern + "|" + NumberPattern;
         private const string LinkPattern = @"\[(?<label>(?:\\.|[^\]\\])+)\]\((?<url>(?:\\.|[^()\\]|\([^()]*\))+)\)";
         private static readonly Regex LiveInline = new Regex(
@@ -270,18 +270,20 @@ namespace WorkDesk
                 new TextRange(old.ElementStart, old.ElementEnd).Text = "";
             }
             SetHeadingSize(paragraph, prefix);
+            paragraph.Margin = new Thickness(prefix.StartsWith("  ", StringComparison.Ordinal) ? 24 : 0, 0, 0, 0);
             if (prefix.Length == 0) return;
             FrameworkElement visual;
             if (Regex.IsMatch(prefix, TaskPattern))
             {
-                bool done = prefix[3] != ' ';
+                int checkIndex = prefix.Length - 3;
+                bool done = prefix[checkIndex] != ' ';
                 var check = new CheckBox { IsChecked = done, Margin = new Thickness(0, 0, 5, 0) };
                 AutomationProperties.SetName(check, "总结任务复选框");
                 check.Click += delegate {
                     check.IsChecked = done;
                     LockCurrentUndoUnit();
                     BeginChange();
-                    try { SetLivePrefix(paragraph, prefix.Substring(0, 3) + (done ? " " : "x") + "] "); }
+                    try { SetLivePrefix(paragraph, prefix.Substring(0, checkIndex) + (done ? " " : "x") + "] "); }
                     finally { EndChange(); }
                     LockCurrentUndoUnit();
                     Focus();

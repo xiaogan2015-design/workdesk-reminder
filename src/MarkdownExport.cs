@@ -32,10 +32,26 @@ namespace WorkDesk
 
         public static string CompletedItems(IEnumerable<WorkItem> items)
         {
-            return String.Join("\n", items
-                .OrderBy(item => item.CompletedUtc)
-                .Select(item => "- [x] " + Escape(Normalize(item.Title).Replace('\n', ' ')) +
-                    (String.IsNullOrWhiteSpace(item.Notes) ? "" : "\n  " + EscapeDetail(Normalize(item.Notes)).Replace("\n", "\n  "))));
+            var ordered = items.OrderBy(item => item.CompletedUtc).ToArray();
+            var parentsInReport = new HashSet<string>(ordered.Where(item => item.ParentId == null).Select(item => item.Id));
+            var children = ordered.Where(item => item.ParentId != null && parentsInReport.Contains(item.ParentId))
+                .ToLookup(item => item.ParentId);
+            var lines = new List<string>();
+            foreach (var item in ordered)
+            {
+                if (item.ParentId != null && parentsInReport.Contains(item.ParentId)) continue;
+                lines.Add(CompletedItem(item, ""));
+                lines.AddRange(children[item.Id].Select(child => CompletedItem(child, "  ")));
+            }
+            return String.Join("\n", lines);
+        }
+
+        private static string CompletedItem(WorkItem item, string indent)
+        {
+            var line = indent + "- [x] " + Escape(Normalize(item.Title).Replace('\n', ' '));
+            if (String.IsNullOrWhiteSpace(item.Notes)) return line;
+            string continuation = "\n" + indent + "  ";
+            return line + continuation + EscapeDetail(Normalize(item.Notes)).Replace("\n", continuation);
         }
 
         public static IEnumerable<SummaryImage> TaskImages(IEnumerable<WorkItem> items)

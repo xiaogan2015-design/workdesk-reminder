@@ -211,13 +211,11 @@ namespace WorkDesk
             var style = state.Appearance.Layout;
             bool outlineRow = dashboard && style == WorkspaceStyle.Lines;
             var table = dashboard ? TaskTableGrid() : null;
-            bool branchInTitle = showBranches && style == WorkspaceStyle.Compact;
             DockPanel branch = null;
-            if (showBranches && !branchInTitle)
+            if (showBranches)
             {
                 branch = new DockPanel();
-                branch.Children.Add(subtaskToggle == null ? (UIElement)new Border { Width = nested ? 48 : 24 } : subtaskToggle);
-                table.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(30) });
+                branch.Children.Add(subtaskToggle == null ? (UIElement)new Border { Width = nested ? 56 : 32 } : subtaskToggle);
             }
             if (!archived)
             {
@@ -357,19 +355,12 @@ namespace WorkDesk
             }
             else
             {
-                details.Margin = new Thickness(nested && branchInTitle ? 48 : 0, 0, 7, 0);
+                details.Margin = new Thickness(0, 0, 7, 0);
                 if (branch != null)
                 {
                     branch.Children.Add(details);
                     Grid.SetColumnSpan(branch, 2);
                     AddTaskCell(table, branch, 0);
-                }
-                else if (subtaskToggle != null)
-                {
-                    var titleBranch = new DockPanel();
-                    titleBranch.Children.Add(subtaskToggle);
-                    titleBranch.Children.Add(details);
-                    AddTaskCell(table, titleBranch, 1);
                 }
                 else AddTaskCell(table, details, 1);
                 card.Child = table;
@@ -381,28 +372,23 @@ namespace WorkDesk
                 card.Cursor = Cursors.Hand;
                 if (flat) card.Background = Brushes.Transparent;
                 AutomationProperties.SetName(card, "编辑事项：" + item.Title);
+                var rowActions = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
                 if (item.ParentId == null && !item.CompletedUtc.HasValue)
                 {
-                    var menu = new ContextMenu();
+                    RoutedEventHandler addChild = delegate { EditTask(null, item.Id); };
+                    rowActions.Children.Add(TaskRowButton("＋", "新建子事项：" + item.Title, addChild));
                     var edit = new MenuItem { Header = "编辑事项" };
-                    var addChild = new MenuItem { Header = "新建子事项" };
                     edit.Click += delegate { EditTask(item.Id); };
-                    addChild.Click += delegate { EditTask(null, item.Id); };
-                    menu.Items.Add(edit);
-                    menu.Items.Add(addChild);
-                    card.ContextMenu = menu;
-                    if (relationship != null && branch != null)
-                    {
-                        var more = Ui.Button("⋯", delegate { menu.Placement = PlacementMode.Bottom; menu.IsOpen = true; }, "Quiet");
-                        more.Padding = new Thickness(3, 0, 3, 0);
-                        more.HorizontalAlignment = HorizontalAlignment.Right;
-                        more.VerticalAlignment = VerticalAlignment.Center;
-                        AutomationProperties.SetName(more, "事项操作：" + item.Title);
-                        more.ToolTip = "事项操作";
-                        menu.PlacementTarget = more;
-                        AddTaskCell(table, more, 4);
-                    }
+                    var add = new MenuItem { Header = "新建子事项" };
+                    add.Click += addChild;
+                    card.ContextMenu = new ContextMenu { Items = { edit, add } };
                 }
+                var delete = TaskRowButton("×", "删除事项：" + item.Title, delegate {
+                    if (ConfirmTaskDeletion(this, item)) PersistTask(item.Id, null, false);
+                });
+                delete.Foreground = Ui.Color("#A12F49");
+                rowActions.Children.Add(delete);
+                AddTaskCell(table, rowActions, 4);
                 card.MouseLeftButtonUp += delegate(object sender, MouseButtonEventArgs e) {
                     var source = e.OriginalSource as DependencyObject;
                     while (source != null && source != card)
@@ -524,11 +510,11 @@ namespace WorkDesk
             next.SetFocus(day, focusIds);
             if (!Commit(next, true)) return false;
             if (result != null) collapsedTaskGroups.Remove(result.GroupName ?? "");
-            if (result == null) collapsedSubtasks.Remove(id);
+            if (result == null) collapsedSubtasks.RemoveWhere(key => key.Item2 == id);
             if (id == null && result != null && result.ParentId != null && page == DeskPage.Desk)
             {
-                collapsedSubtasks.Remove(result.ParentId);
                 filter = result.CompletedUtc.HasValue ? TaskFilter.Completed : TaskFilter.Pending;
+                collapsedSubtasks.Remove(Tuple.Create(filter, result.ParentId));
                 subtaskToReveal = result.Id;
             }
             Banner(result == null ? "已删除事项。" : "事项已保存。");

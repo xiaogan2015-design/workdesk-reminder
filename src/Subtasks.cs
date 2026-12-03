@@ -10,7 +10,7 @@ namespace WorkDesk
 {
     internal sealed partial class MainWindow
     {
-        private readonly HashSet<string> collapsedSubtasks = new HashSet<string>();
+        private readonly HashSet<Tuple<TaskFilter, string>> collapsedSubtasks = new HashSet<Tuple<TaskFilter, string>>();
         private string subtaskToReveal;
 
         private void AppendDashboardRows(Panel rows, IEnumerable<WorkItem> items, DateTimeOffset now, bool grouped,
@@ -19,7 +19,6 @@ namespace WorkDesk
             var list = items.ToArray();
             var visibleParents = new HashSet<string>(list.Where(item => item.ParentId == null).Select(item => item.Id));
             var children = list.Where(item => item.ParentId != null && visibleParents.Contains(item.ParentId)).ToLookup(item => item.ParentId);
-            bool deadlineFilter = filter == TaskFilter.Today || filter == TaskFilter.Overdue;
             bool showBranches = list.Any(item => activeChildren[item.Id].Any());
             foreach (var item in list)
             {
@@ -33,7 +32,7 @@ namespace WorkDesk
                 {
                     note = allChildren.Count(child => child.CompletedUtc.HasValue).ToString(Chinese) + "/" +
                         allChildren.Count().ToString(Chinese) + " 子事项";
-                    if (childRows.Length != 0 && !deadlineFilter) toggle = CreateSubtaskToggle(item, childRows);
+                    if (childRows.Length != 0) toggle = CreateSubtaskToggle(item, childRows);
                 }
                 else if (item.ParentId != null)
                 {
@@ -65,22 +64,40 @@ namespace WorkDesk
 
         private Button CreateSubtaskToggle(WorkItem parent, Border[] rows)
         {
-            var button = new Button { Style = Ui.Style("Quiet"), Padding = new Thickness(0), MinWidth = 0,
-                MinHeight = 0, Width = 22, Height = 24, Margin = new Thickness(0, 0, 2, 0), VerticalAlignment = VerticalAlignment.Center };
+            var button = TaskRowButton("▾", "", null);
+            var key = Tuple.Create(filter, parent.Id);
             Action update = delegate {
-                bool expanded = !collapsedSubtasks.Contains(parent.Id);
-                button.Content = expanded ? "▾" : "▸";
+                bool expanded = !collapsedSubtasks.Contains(key);
+                ((TextBlock)button.Content).Text = expanded ? "▾" : "▸";
                 var label = (expanded ? "折叠子事项：" : "展开子事项：") + parent.Title;
                 AutomationProperties.SetName(button, label);
                 button.ToolTip = label;
                 foreach (var row in rows) row.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
             };
             button.Click += delegate {
-                if (!collapsedSubtasks.Add(parent.Id)) collapsedSubtasks.Remove(parent.Id);
+                if (!collapsedSubtasks.Add(key)) collapsedSubtasks.Remove(key);
                 update();
             };
             update();
             return button;
+        }
+
+        private static Button TaskRowButton(string glyph, string label, RoutedEventHandler click)
+        {
+            var icon = new TextBlock { Text = glyph, FontSize = 21, FontWeight = FontWeights.SemiBold };
+            var button = new Button { Content = icon, Style = Ui.Style("Quiet"), Padding = new Thickness(0),
+                MinWidth = 0, MinHeight = 0, Width = 28, Height = 28,
+                Margin = new Thickness(0, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center, ToolTip = label };
+            AutomationProperties.SetName(button, label);
+            if (click != null) button.Click += click;
+            return button;
+        }
+
+        internal bool ConfirmTaskDeletion(Window owner, WorkItem item)
+        {
+            string message = "「" + item.Title + "」将从事项清单移除。此操作无法撤销。";
+            if (state.HasTaskChildren(item.Id)) message += "\n子事项会保留并转为普通事项。";
+            return new DeskPrompt(owner, "删除事项？", message, confirm: "删除事项").ShowDialog() == true;
         }
 
         internal bool CheckTaskCompletion(Window owner, WorkItem item, DateTime? finished, Action reset = null)
