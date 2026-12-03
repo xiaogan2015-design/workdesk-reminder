@@ -419,7 +419,8 @@ namespace WorkDesk
                     while (source != null && source != card)
                     {
                         if (source is ButtonBase) return;
-                        source = VisualTreeHelper.GetParent(source);
+                        var text = source as FrameworkContentElement;
+                        source = text != null ? text.Parent : (source is Visual ? VisualTreeHelper.GetParent(source) : LogicalTreeHelper.GetParent(source));
                     }
                     e.Handled = true;
                     EditTask(item.Id);

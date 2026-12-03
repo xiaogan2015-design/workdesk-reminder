@@ -28,6 +28,7 @@ namespace WorkDesk
                 var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
                 Program.LoadTheme(app);
                 if (args.Contains("--groups")) CheckTaskGroupVisuals(store);
+                else if (args.Contains("--subtasks")) CheckSubtasks(store);
                 else Run(store);
                 app.Shutdown();
                 Console.WriteLine("Passed {0} desktop checks.", assertions);
@@ -256,6 +257,28 @@ namespace WorkDesk
                     window.UpdateLayout();
                     Check(Grid.GetRow(window.Element<StackPanel>("RightColumn")) == 1,
                         "At minimum width the side cards move below to make room for the inline task labels.");
+                }
+                if (layout == WorkspaceStyle.Lines)
+                {
+                    Click(filters[(int)TaskFilter.Pending]);
+                    for (int runIndex = 0; runIndex < 2; runIndex++)
+                    {
+                        var clickRow = Find<Border>(rows, "编辑事项：准备季度复盘");
+                        var clickTitle = Descendants<TextBlock>(clickRow).Single(text => text.Inlines.OfType<Run>().Any(run => run.Text == parent.Title));
+                        var clickedInline = clickTitle.Inlines.OfType<Run>().ElementAt(runIndex);
+                        bool opened = false;
+                        window.Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(delegate {
+                            var editor = Application.Current.Windows.OfType<TaskEditor>().SingleOrDefault(item => item.IsVisible);
+                            opened = editor != null && editor.Title == "编辑事项";
+                            if (editor != null) editor.Close();
+                        }));
+                        var click = new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left) {
+                            RoutedEvent = UIElement.MouseLeftButtonUpEvent, Source = clickedInline
+                        };
+                        clickRow.RaiseEvent(click);
+                        Check(ReferenceEquals(click.OriginalSource, clickedInline) && opened,
+                            "Clicking parent title or progress text opens its editor without crashing.");
+                    }
                 }
                 window.Close();
             }

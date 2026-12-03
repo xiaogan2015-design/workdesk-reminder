@@ -6,7 +6,7 @@
 
 [查看历史版本](https://codehub-g.huawei.com/g00618307/workdesk-reminder/files/releases) · [查看版本记录](https://codehub-g.huawei.com/g00618307/workdesk-reminder/files/main/CHANGELOG.md)
 
-当前版本为 **v2.0.2**，本页截图使用正式版本和隔离样例数据拍摄。[下载单文件 EXE](https://codehub-dg-g.huawei.com/api/v4/projects/6373328/repository/files/release%2FWorkDesk-v2.0.2.exe/raw?ref=v2.0.2)（346,624 字节），SHA-256：`a699ca1ecc21b211419972525c20662832516733cd8b1e48d9e0613522eed324`。
+当前版本为 **v2.0.3**，本页截图使用隔离样例数据拍摄。[下载单文件 EXE](https://codehub-dg-g.huawei.com/api/v4/projects/6373328/repository/files/release%2FWorkDesk-v2.0.3.exe/raw?ref=v2.0.3)（346,624 字节），SHA-256：`cc3d87c0ff33e6f9fea3fb78c6435f0cea93a9a103511b1ff266444b7617495e`。
 
 支持安装了 .NET Framework 4.8 或 4.8.1 的 Windows 10／11。更新前，建议先导出完整备份，并从托盘退出旧版，再运行新版 EXE。
 
@@ -14,7 +14,7 @@
 
 事项可记录图文详情、截止时间和提前提醒。在工作台可以搜索、筛选、分组、复制或导出清单，也能查看今日到期、已逾期和今日完成的事项。标题、子事项进度和分组标签在同一行；右侧显示状态和时间。点击事项行可编辑，点击「×」会先要求确认删除。
 
-![v2.0.2 工作台：父子事项展开、折叠及同一行的进度和分组标签](docs/images/readme-workbench.png)
+![工作台：父子事项展开、折叠及同一行的进度和分组标签](docs/images/readme-workbench.png)
 
 **创建和折叠。** 点击普通待办事项右侧「＋」创建子事项；子事项只缩进一层，不会再出现「＋」。有子事项的父项最左侧可展开或折叠。子事项继承父项分组，也可以分别设置截止时间和提醒。
 
@@ -88,4 +88,4 @@
 
 构建产物是 `dist/WorkDesk.exe`。需要了解原始方案，可查看仓库中的[需求](https://codehub-g.huawei.com/g00618307/workdesk-reminder/files/main/docs/requirements.md)和[架构设计](https://codehub-g.huawei.com/g00618307/workdesk-reminder/files/main/docs/design.md)。
 
-本页截图由 v2.0.2 配合隔离样例数据拍摄，不含用户实际事项。
+本页截图均使用隔离样例数据，不含用户实际事项。
