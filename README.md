@@ -1,56 +1,55 @@
 # 待办笔记 · WorkDesk
 
-Windows 本地待办应用：管理事项与截止提醒，规划今日重点和四象限，记录工作总结。数据保存在本机。
+待办笔记是 Windows 本地应用，用来管理事项和截止提醒、安排今日重点、记录工作总结。数据保存在本机；关闭主窗口后，应用仍可在系统托盘运行并提醒。
 
-## 下载
+## 下载与版本
 
-[前往 CodeHub 下载与查看历史版本](https://codehub-g.huawei.com/g00618307/workdesk-reminder/files/releases) · [版本记录](https://codehub-g.huawei.com/g00618307/workdesk-reminder/files?ref=main&filePath=CHANGELOG.md&isFile=true)
+[下载 v2.0.0 与查看历史版本](https://codehub-g.huawei.com/g00618307/workdesk-reminder/files/releases) · [查看版本记录](https://codehub-g.huawei.com/g00618307/workdesk-reminder/files?ref=main&filePath=CHANGELOG.md&isFile=true)
 
-适用于安装了 .NET Framework 4.8 或 4.8.1 的 Windows 10／11。更新前先从托盘退出旧版，再运行新 EXE。
+当前版本为 **v2.0.0**，本页截图使用正式版本和隔离样例数据拍摄。[仓库中的单文件 EXE](https://codehub-g.huawei.com/g00618307/workdesk-reminder/files?ref=main&filePath=release%2FWorkDesk-v2.0.0.exe&isFile=true) 为 344,576 字节，SHA-256：`769245f1f4477426dd7804e98cc65f1e7bbddc415f0791eeff9c2d63a0581234`。
 
-当前源码版本为 **2.0.0 开发预览**，可按下方说明本地构建。升级前建议从旧版导出完整备份，再从托盘退出旧版。备份、换机包及新版事项导出可保留父子关系。
+支持安装了 .NET Framework 4.8 或 4.8.1 的 Windows 10／11。更新前，建议先导出完整备份，并从托盘退出旧版，再运行新版 EXE。
 
-已发布的 v1.14.0 仓库文件为 **331,264 字节**，SHA-256：`50977a5a3fbd598f1ef83889092708a753014eb82703ffa6385d31521e9b5b61`。
+## 工作台与子事项
 
-## 界面预览
+事项可记录图文详情、截止时间和提前提醒。在工作台可以搜索、筛选、分组、复制或导出清单，也能查看今日到期、已逾期和今日完成的事项。标题、子事项进度和分组标签在同一行；右侧显示状态和时间。点击事项行可编辑，点击「×」会先要求确认删除。
 
-以下截图用 2.0.0 开发预览和隔离样例数据拍摄，主图采用「深蓝 × 卡片工作台」。
+![v2.0.0 工作台：父子事项展开、折叠及同一行的进度和分组标签](docs/images/readme-workbench.png)
 
-![工作台：季度复盘的子事项已展开，发布资料的子事项已折叠](docs/images/readme-workbench.png)
+**创建和折叠。** 点击普通待办事项右侧「＋」创建子事项；子事项只缩进一层，不会再出现「＋」。有子事项的父项最左侧可展开或折叠。子事项继承父项分组，也可以分别设置截止时间和提醒。
+
+![新建子事项：显示所属父事项](docs/design-previews/appearance/subtasks/wpf-create.png)
+
+**完成父项。** 子事项全部完成后，父项才可标记完成；如果还有未完成子事项，会提示剩余数量。子事项可先单独完成。父项仍待办时，已完成的子事项会在「已完成」列表中单独显示，并在标题旁标明父项。
+
+![父项仍有未完成子事项时的提示](docs/design-previews/appearance/subtasks/wpf-parent-completion.png)
+
+![已完成列表：完整父子事项及先完成的单独子事项](docs/design-previews/appearance/subtasks/wpf-completed-child.png)
+
+删除父项时，现有子事项会保留为普通事项；删除任何事项都需要再次确认。父子关系也会随完整备份、换机包及新版事项导出保留。
+
+事项可以选已有分组，也能在编辑时创建新分组。工作台可在平铺和按分组之间切换；设置里可以管理分组。不再需要的事项可归档，之后仍可搜索和查看。
+
+## 工作规划与总结
+
+「工作规划」可选最多三项今日重点，并用四象限安排事项。新建或编辑事项时也能直接设置今日重点和象限。
+
+![工作规划：今日重点与四象限](docs/images/readme-planning.png)
+
+「工作总结」支持日报、周报、月报和固定天数的自定义周期，至少保留一种。日报空白时可自动填入当天完成的事项，也可点「填入今日完成」手动填入；同日完成的父项和子项会放在一起，子项缩进显示。正文可编辑文字格式、任务清单和图片，也能切换到 Markdown 编辑状态；已保存的总结可从日历和历史列表查看。
+
+![日报：同日完成的父子事项按层级填入](docs/images/readme-summary.png)
+
+总结可复制 Markdown，或导出为 Markdown、HTML、ZIP。事项和总结也能从 Markdown／ZIP 导入；带图内容可使用内嵌图片或随文件打包。
+
+## 外观与数据
+
+「设置 → 界面外观」提供七套配色、五种布局；还可调整字体、字号、工作台的事项详情预览，以及双击清单空白处新建事项的开关。
+
+![界面外观与导入导出设置](docs/images/readme-settings.png)
 
 <details>
-<summary>查看子事项创建、完成提示和已完成列表</summary>
-
-![新建子事项窗口显示所属父事项](docs/design-previews/appearance/subtasks/wpf-create.png)
-
-![父项完成前的提示：还有两项子事项未完成](docs/design-previews/appearance/subtasks/wpf-parent-completion.png)
-
-![已完成的子事项单独显示，标题旁显示所属父事项](docs/design-previews/appearance/subtasks/wpf-completed-child.png)
-
-</details>
-
-![工作总结：日报自动填入今日完成的事项，父子同日完成时按层级显示](docs/images/readme-summary.png)
-
-![当前设置：深蓝配色与卡片工作台布局](docs/images/readme-settings.png)
-
-![当前设置：自动备份与换机数据打包](docs/images/readme-transfer.png)
-
-可在设置中搭配七套配色和五种布局，下方还有其他组合的实际界面截图。
-
-## 主要功能
-
-- **事项与提醒**：记录标题、图文详情、截止时间和完成时间；按状态筛选、搜索和归档。关闭窗口后继续在托盘提醒。
-- **子事项**：点待办事项右侧「＋」新建子事项，也可从编辑窗口创建。子事项缩进一层，可独立设置截止时间和提醒。用父项最左侧的按钮展开或折叠，进度和分组名称与标题同一行显示。勾选父项时，如果还有子项未完成，弹窗会提示剩余数量。父项仍待办时，已完成的子项在「已完成」里单独显示，并标注父项名称。
-- **删除事项**：点工作台事项行右侧「×」，再次确认后删除。删除父项时，子项保留为普通事项。
-- **事项分组**：新建或编辑事项时可搜索已有分组，也可输入名称并随事项一并创建。设置里可新增分组，设置和分组选择列表都可删除已有组。确认删除后，组内事项会转到「未分组」。工作台支持平铺、分组显示和折叠。
-- **工作规划**：选最多三项今日重点，用四象限安排事项；新建或编辑事项时也能直接设置。
-- **工作总结**：日报填入今日完成的事项时，会把同日完成的父子事项放在一起，子项缩进显示。日报和周报默认开启，可在设置中选择日报、周报、月报和固定天数的自定义总结，至少保留一种。实时状态可直接编辑格式、图片和任务清单，MD 编辑状态可修改 Markdown。支持历史日历和 Markdown／HTML／ZIP 导出。
-- **导入导出**：事项和总结可从 Markdown 或 ZIP 导入；复制与导出清单会保留完整详情，图片可内嵌或随文件打包。
-- **外观设置**：七套配色与五种布局可自由搭配；字体、字号、工作台事项详情预览，以及双击清单下方空白处新建事项的开关也可调整。
-
-### 更多外观组合
-
-以下同样使用当前源码与隔离样例数据。
+<summary>查看另外四种配色与布局的实拍</summary>
 
 **中性雾灰 × 顶栏工作台**
 
@@ -68,15 +67,15 @@ Windows 本地待办应用：管理事项与截止提醒，规划今日重点和
 
 ![柔雾蓝灰配色与紧凑表格布局](docs/images/appearance-examples/current-soft-mist-compact.png)
 
-## 数据与换机
+</details>
 
-默认数据目录为 `%LOCALAPPDATA%\WorkDesk`，可在「设置 → 本地数据与备份」查看和迁移。自动备份按周、按月或自定义天数生成完整 JSON；也可随时手动导出。
+默认数据目录是 `%LOCALAPPDATA%\WorkDesk`，可在「设置 → 本地数据与备份」查看或迁移。自动备份可设为每周、每月或自定义间隔；也可以随时导出完整 JSON。
 
-换电脑时，在旧电脑点「导出换机包」，把 ZIP 和新版 EXE 带到新电脑，再点「从换机包恢复」。确认后会恢复设置、事项、归档、总结、图片及登录启动偏好，并把现有数据留作上一份备份。
+换电脑时，在旧电脑导出换机 ZIP，将 ZIP 和新版 EXE 带到新电脑，再从同一设置页恢复。换机包包含设置、事项、归档、总结和图片；恢复前会确认，当前数据会保留备份。
 
-旧的完整 JSON 备份仍可恢复：先从托盘退出应用并另存当前数据目录，再把 JSON 复制为数据目录中的 `state.json`，最后重新打开应用。
+![本地数据、自动备份与换机数据包](docs/images/readme-transfer.png)
 
-## 构建与自测
+## 从源码构建
 
 在 Windows PowerShell 中运行：
 
@@ -85,4 +84,6 @@ Windows 本地待办应用：管理事项与截止提醒，规划今日重点和
 .\test.ps1
 ```
 
-构建产物为 `dist/WorkDesk.exe`。设计背景见 CodeHub 上的[需求](https://codehub-g.huawei.com/g00618307/workdesk-reminder/files?ref=main&filePath=docs%2Frequirements.md&isFile=true)和[架构设计](https://codehub-g.huawei.com/g00618307/workdesk-reminder/files?ref=main&filePath=docs%2Fdesign.md&isFile=true)。
+构建产物是 `dist/WorkDesk.exe`。需要了解原始方案，可查看 CodeHub 上的[需求](https://codehub-g.huawei.com/g00618307/workdesk-reminder/files?ref=main&filePath=docs%2Frequirements.md&isFile=true)和[架构设计](https://codehub-g.huawei.com/g00618307/workdesk-reminder/files?ref=main&filePath=docs%2Fdesign.md&isFile=true)。
+
+本页截图由 v2.0.0 配合隔离样例数据拍摄，不含用户实际事项。
