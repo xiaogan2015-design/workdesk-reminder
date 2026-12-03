@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>待办笔记 · 分组管理界面稿</title>
+<style>
+  :root { font: 15px/1.45 "Microsoft YaHei UI", "Segoe UI", sans-serif; color:#203846; background:#edf4f7; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:32px; }
+  h1,h2,p { margin:0; }
+  h1 { font-size:26px; margin-bottom:20px; }
+  h2 { font-size:22px; margin-bottom:16px; }
+  .canvas { display:grid; grid-template-columns:minmax(340px,460px) minmax(460px,1fr); gap:26px; align-items:start; max-width:1250px; margin:auto; }
+  .window { background:#fff; border:1px solid #d0dfe8; border-radius:14px; padding:23px; min-width:0; }
+  .window.editor { max-width:460px; }
+  .title { font-weight:700; margin:0 0 8px; }
+  .text-input,.select { height:39px; border:1px solid #bed0de; background:#f7fafc; border-radius:8px; padding:8px 12px; width:100%; }
+  .text-input { font:inherit; color:#203846; }
+  .select { display:flex; justify-content:space-between; align-items:center; }
+  .field { margin-bottom:14px; }
+  .dropdown { border:1px solid #91b1c7; border-radius:9px; padding:7px; }
+  .search { margin-bottom:6px; }
+  .choice-list { max-height:207px; overflow:auto; display:grid; gap:5px; padding-right:3px; }
+  .choice { display:flex; align-items:center; width:100%; height:40px; border:1px solid #d5e1e9; border-radius:8px; background:#fff; overflow:hidden; }
+  .choice.active { background:#e3f0f7; border-color:#e3f0f7; color:#315972; font-weight:700; }
+  .choice-label { flex:1; padding:8px 12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  button { cursor:pointer; font:inherit; }
+  .remove { height:30px; width:30px; margin-right:5px; border:0; border-radius:6px; background:transparent; color:#b43c4d; font-size:19px; line-height:1; display:grid; place-items:center; flex:none; }
+  .remove:hover,.remove:focus-visible { background:#fbe8eb; outline:none; }
+  .create { display:block; margin-top:7px; padding:9px 10px; color:#34586c; font-weight:700; border-top:1px solid #d5e1e9; }
+  .hint { font-size:12px; color:#687987; margin-top:7px; }
+  .detail { background:#f7fafc; height:115px; border:1px solid #d5e1e9; border-radius:9px; padding:14px; margin-top:16px; }
+  .settings-row { display:flex; gap:8px; margin-bottom:15px; }
+  .settings-row .text-input { flex:1; }
+  .add { border:0; border-radius:8px; background:#34586c; color:#fff; padding:0 17px; font-weight:700; white-space:nowrap; }
+  .settings-list { border:1px solid #d4e1e9; border-radius:10px; overflow:hidden; }
+  .settings-item { display:flex; align-items:center; height:49px; padding:0 10px 0 15px; border-top:1px solid #e1e9ee; }
+  .settings-item:first-child { border-top:0; }
+  .settings-item:nth-child(even) { background:#f8fbfc; }
+  .settings-name { flex:1; font-weight:600; }
+  .settings-count { color:#687987; font-size:13px; margin-right:15px; }
+  .settings-item .remove { margin:0; }
+  .note { color:#617685; font-size:13px; margin-top:14px; }
+  .caption { color:#536c7b; font-size:13px; margin:0 0 8px; }
+  .confirm { margin-top:18px; border:1px solid #e8c7cc; border-radius:10px; padding:14px 16px; background:#fffafa; }
+  .confirm strong { color:#933847; }
+  .confirm p { margin:8px 0 14px; }
+  .confirm-actions { display:flex; justify-content:flex-end; gap:8px; }
+  .confirm-actions button { border:1px solid #d4e1e9; background:#fff; border-radius:7px; padding:6px 13px; }
+  .confirm-actions button.danger { color:#fff; background:#ad3c4e; border-color:#ad3c4e; }
+  @media(max-width:900px) { body { padding:16px; } .canvas { grid-template-columns:1fr; } .window.editor { max-width:none; } }
+</style>
+</head>
+<body>
+<main class="canvas">
+  <section>
+    <p class="caption">事项编辑器 · 分组选择展开</p>
+    <div class="window editor">
+      <h1>编辑事项</h1>
+      <div class="field"><div class="title">事项标题</div><div class="text-input">准备客户演示</div></div>
+      <div class="field"><div class="title">分组（选填）</div><div class="select"><span>未分组</span><span>▾</span></div></div>
+      <div class="dropdown">
+        <input class="text-input search" aria-label="搜索或新建分组" placeholder="搜索或新建分组">
+        <div class="choice-list">
+          <div class="choice active"><span class="choice-label">未分组 ✓</span></div>
+          <div class="choice"><span class="choice-label">项目交付</span><button class="remove" aria-label="删除项目交付" title="删除项目交付">×</button></div>
+          <div class="choice"><span class="choice-label">团队协作</span><button class="remove" aria-label="删除团队协作" title="删除团队协作">×</button></div>
+          <div class="choice"><span class="choice-label">个人安排</span><button class="remove" aria-label="删除个人安排" title="删除个人安排">×</button></div>
+        </div>
+        <span class="create">＋ 新建分组</span>
+      </div>
+      <div class="detail"><strong>事项详情（选填）</strong></div>
+    </div>
+  </section>
+  <section>
+    <p class="caption">设置 · 事项分组</p>
+    <div class="window">
+      <h2>事项分组</h2>
+      <div class="title">新分组名称</div>
+      <div class="settings-row"><input class="text-input" aria-label="新分组名称" placeholder="输入分组名称"><button class="add">新增分组</button></div>
+      <div class="settings-list">
+        <div class="settings-item"><span class="settings-name">项目交付</span><span class="settings-count">3 项</span><button class="remove" aria-label="删除项目交付">×</button></div>
+        <div class="settings-item"><span class="settings-name">团队协作</span><span class="settings-count">2 项</span><button class="remove" aria-label="删除团队协作">×</button></div>
+        <div class="settings-item"><span class="settings-name">个人安排</span><span class="settings-count">1 项</span><button class="remove" aria-label="删除个人安排">×</button></div>
+        <div class="settings-item"><span class="settings-name">客户演示</span><span class="settings-count">0 项</span><button class="remove" aria-label="删除客户演示">×</button></div>
+      </div>
+      <p class="note">删除分组后，其中的事项会转到「未分组」。</p>
+      <div class="confirm">
+        <strong>删除「团队协作」？</strong>
+        <p>该组的 2 项事项会转到「未分组」，包括已归档事项。</p>
+        <div class="confirm-actions"><button>取消</button><button class="danger">删除分组</button></div>
+      </div>
+    </div>
+  </section>
+</main>
+</body>
+</html>

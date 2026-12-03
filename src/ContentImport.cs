@@ -113,6 +113,8 @@ namespace WorkDesk
                 }
                 string id = Get(fields, "事项标识");
                 if (!String.IsNullOrWhiteSpace(id)) item.Id = id;
+                string group = Get(fields, "分组");
+                if (group != null) item.GroupName = WorkItem.NormalizeGroupName(Unescape(group));
                 item.DueUtc = ReadTime(fields, "截止时间");
                 item.CompletedUtc = ReadTime(fields, "完成时间") ?? (completed ? (DateTime?)DateTime.UtcNow : null);
                 item.ArchivedUtc = ReadTime(fields, "归档时间");

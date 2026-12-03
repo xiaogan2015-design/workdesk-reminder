@@ -182,7 +182,16 @@
                                         </Button>
                                     </WrapPanel>
                                 </Grid>
-                                <WrapPanel x:Name="Filters" Margin="0,0,0,11" />
+                                <Grid x:Name="TaskFilterBar" Margin="0,0,0,11">
+                                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                    <WrapPanel x:Name="Filters" />
+                                    <WrapPanel x:Name="TaskGroupViews" Grid.Column="1" HorizontalAlignment="Right">
+                                        <Button x:Name="FlatTasks" Content="平铺" Padding="10,5" Margin="0,0,4,4" />
+                                        <Button x:Name="GroupedTasks" Content="按分组" Padding="10,5" Margin="0,0,4,4" />
+                                        <Button x:Name="ToggleTaskGroups" Content="全部折叠" Padding="9,5" Margin="0,0,0,4" />
+                                    </WrapPanel>
+                                </Grid>
                                 <ContentControl x:Name="TaskTableHeading" Visibility="Collapsed" />
                                 <ScrollViewer x:Name="TaskListScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Height="395" Focusable="False" Background="Transparent">
                                     <Grid Background="Transparent" MinHeight="{Binding ViewportHeight, RelativeSource={RelativeSource AncestorType=ScrollViewer}}">

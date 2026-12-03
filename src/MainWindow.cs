@@ -52,6 +52,7 @@ namespace WorkDesk
             Element<Button>("PendingShortcut").Click += delegate { SelectTaskFilter(TaskFilter.Pending, true); };
             Element<Button>("OverdueShortcut").Click += delegate { SelectTaskFilter(TaskFilter.Overdue, true); };
             Element<Button>("CompletedShortcut").Click += delegate { SelectTaskFilter(TaskFilter.Completed, true); };
+            InitializeTaskGroupViews();
             InitializePages();
             ApplyWorkspaceAppearance();
             SizeChanged += delegate { UpdateWorkspaceColumns(); };
@@ -179,6 +180,10 @@ namespace WorkDesk
             var rows = Element<StackPanel>("TaskRows");
             rows.Children.Clear();
             var items = state.FilterTasks(filter, now).ToArray();
+            var groups = GroupTaskRows ? items.ToLookup(item => item.GroupName ?? "", StringComparer.OrdinalIgnoreCase) : null;
+            visibleTaskGroups = groups == null ? new string[0] :
+                state.TaskGroupNames().Concat(new[] { "" }).Where(groups.Contains).ToArray();
+            UpdateTaskGroupViews(groups != null);
             if (items.Length == 0)
             {
                 string message = filter == TaskFilter.Pending ? "没有待办事项。点击「新建事项」来添加。" : "这个筛选下暂时没有事项。";
@@ -187,10 +192,14 @@ namespace WorkDesk
                 rows.Children.Add(empty);
                 return;
             }
-            foreach (var item in items) rows.Children.Add(TaskRow(item, now, null, true));
+            if (groups != null)
+            {
+                foreach (string name in visibleTaskGroups) rows.Children.Add(TaskGroupSection(name, groups[name], now));
+            }
+            else foreach (var item in items) rows.Children.Add(TaskRow(item, now, null, true));
         }
 
-        private Border TaskRow(WorkItem item, DateTimeOffset now, StackPanel actions = null, bool dashboard = false)
+        private Border TaskRow(WorkItem item, DateTimeOffset now, StackPanel actions = null, bool dashboard = false, bool insideGroup = false)
         {
             StatusTone tone = item.CompletedUtc.HasValue ? StatusTone.Completed :
                 item.IsOverdue(now.UtcDateTime) ? StatusTone.Overdue :
@@ -240,6 +249,15 @@ namespace WorkDesk
             title.FontWeight = FontWeights.SemiBold;
             if (outlineRow) title.SetResourceReference(TextBlock.FontSizeProperty, "LargeBodySize");
             details.Children.Add(title);
+            if (item.GroupName != null && !insideGroup)
+            {
+                var group = Ui.Text(item.GroupName, "Hint");
+                group.SetResourceReference(TextBlock.ForegroundProperty, "AccentInk");
+                group.TextWrapping = TextWrapping.NoWrap;
+                group.TextTrimming = TextTrimming.CharacterEllipsis;
+                group.ToolTip = "分组：" + item.GroupName;
+                details.Children.Add(group);
+            }
             var metadata = new WrapPanel { Margin = new Thickness(0, 4, 0, 0) };
             var status = new TextBlock { Text = tone.Label, Foreground = tone.Text, FontWeight = FontWeights.SemiBold };
             status.SetResourceReference(TextBlock.FontSizeProperty, "CaptionSize");
@@ -288,11 +306,12 @@ namespace WorkDesk
                 notes.Margin = new Thickness(0, 3, 0, 0);
                 details.Children.Add(notes);
             }
-            bool outlined = outlineRow || dashboard && style == WorkspaceStyle.Cards;
-            bool flat = !outlined && (style == WorkspaceStyle.Lines || dashboard && style == WorkspaceStyle.Compact);
+            bool outlined = !insideGroup && (outlineRow || dashboard && style == WorkspaceStyle.Cards);
+            bool flat = insideGroup || !outlined && (style == WorkspaceStyle.Lines || dashboard && style == WorkspaceStyle.Compact);
             var card = flat ? new Border {
                 BorderThickness = new Thickness(0, 0, 0, 1),
-                Padding = table == null ? new Thickness(10, 9, 10, 9) : new Thickness(8, 5, 8, 5)
+                Padding = insideGroup && outlineRow ? new Thickness(12, 8, 10, 8) :
+                    table == null ? new Thickness(10, 9, 10, 9) : new Thickness(8, 5, 8, 5)
             } : outlined ? Ui.Card(null) : tone.Card(new Thickness(12, 10, 10, 10));
             if (outlined)
             {
@@ -396,6 +415,7 @@ namespace WorkDesk
                 current.Title = result.Title;
                 current.Notes = result.Notes;
                 current.Images = result.Images;
+                current.GroupName = result.GroupName;
                 current.SetSchedule(result.DueUtc, result.LeadMinutes);
                 current.SetCompletion(result.CompletedUtc);
                 current.Quadrant = result.Quadrant;
@@ -411,6 +431,7 @@ namespace WorkDesk
             }
             next.SetFocus(day, focusIds);
             if (!Commit(next, true)) return false;
+            if (result != null) collapsedTaskGroups.Remove(result.GroupName ?? "");
             Banner(result == null ? "已删除事项。" : "事项已保存。");
             RefreshTaskViews();
             return true;

@@ -401,7 +401,7 @@ namespace WorkDesk
             Ui.Label(editorHeader, summaryKind == ReportKind.Daily ? "总结日期" : summaryKind == ReportKind.Weekly ? "选择周内任一天" : "选择周期内任一天", date);
 
             var prior = state.FindSummary(summaryDate, summaryKind);
-            summaryInput = new SummaryEditor(prior, Banner) { Style = Ui.Style("SummarySurface") };
+            summaryInput = new SummaryEditor(prior, Banner, summaryLive) { Style = Ui.Style("SummarySurface") };
             savedSummary = summaryInput.ReadMarkdown();
             if (summaryKind == ReportKind.Daily && summaryDate == DateTime.Today && String.IsNullOrWhiteSpace(savedSummary))
             {
@@ -569,6 +569,9 @@ namespace WorkDesk
             var taskDefaults = BuildTaskDefaultsCard();
             taskDefaults.Margin = new Thickness(0, 12, 0, 0);
             panels.Children.Add(taskDefaults);
+            var taskGroups = BuildTaskGroupsCard();
+            taskGroups.Margin = new Thickness(0, 12, 0, 0);
+            panels.Children.Add(taskGroups);
             archiveSettingsCard = BuildArchiveSettingsCard();
             archiveSettingsCard.Margin = new Thickness(0, 12, 0, 0);
             panels.Children.Add(archiveSettingsCard);

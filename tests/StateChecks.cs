@@ -320,10 +320,10 @@ internal static class StateChecks
             Title = "事项 [完整] \\ 标题", Notes = "第一行 [原文]\n  保留缩进\n" + image.Marker,
             Images = new System.Collections.Generic.List<SummaryImage> { image },
             DueUtc = now.UtcDateTime.AddMinutes(30), LeadMinutes = 45, ReminderShown = true,
-            AutoArchivePaused = true, Quadrant = TaskQuadrant.Schedule
+            AutoArchivePaused = true, Quadrant = TaskQuadrant.Schedule, GroupName = "交付 [A] \\ 团队"
         };
         var completed = new WorkItem { Title = "已完成", CompletedUtc = now.UtcDateTime.AddTicks(-1234) };
-        var archived = new WorkItem { Title = "已归档", ArchivedUtc = now.UtcDateTime.AddDays(-1) };
+        var archived = new WorkItem { Title = "已归档", ArchivedUtc = now.UtcDateTime.AddDays(-1), GroupName = "往期" };
         var source = new WorkState();
         source.Tasks.AddRange(new[] { task, completed, archived });
         source.SetFocus(now.Date, new[] { task.Id });
@@ -346,10 +346,16 @@ internal static class StateChecks
                 merged.Tasks.Single(item => item.Id == archived.Id).ArchivedUtc == archived.ArchivedUtc &&
                 merged.FocusItems(now.Date).Single().Id == task.Id,
                 "Import preserves precise completion/archive times and today's focus.");
+            Check(actual.GroupName == task.GroupName && merged.Tasks.Single(item => item.Id == completed.Id).GroupName == null &&
+                merged.TaskGroupNames().SequenceEqual(new[] { task.GroupName, archived.GroupName }),
+                "All Markdown and ZIP modes round-trip escaped group names and accept older ungrouped entries.");
             store.Save(merged);
             Check(store.Load().Tasks.Single(item => item.Id == task.Id).Images.Single().ReadPng().Length > 0 &&
                 store.Load().ArchivedTasks().Single().Id == archived.Id,
                 "Imported task images and archive status survive saving and reopening.");
+            var reopened = store.Load();
+            Check(reopened.ArchivedTasks().Single().GroupName == archived.GroupName && reopened.TaskGroupNames().Contains(archived.GroupName),
+                "A group with only archived tasks remains available for new tasks.");
             var duplicate = ContentImport.Read(file, true);
             duplicate.Merge(merged, true);
             Check(duplicate.Added == 0 && duplicate.Duplicates == 3, "Reimporting a list skips existing task identifiers.");
@@ -416,9 +422,11 @@ internal static class StateChecks
         var source = new WorkState();
         source.Settings.MonthlyEnabled = true;
         source.Appearance.InterfaceSize = 17;
+        source.Appearance.GroupTaskRows = true;
+        source.TaskGroups = new System.Collections.Generic.List<string> { "项目", "项目", "空分组" };
         source.Tasks.Add(new WorkItem { Title = "当前事项", Notes = image.Marker,
             Images = new System.Collections.Generic.List<SummaryImage> { image } });
-        source.Tasks.Add(new WorkItem { Title = "归档事项", ArchivedUtc = now.UtcDateTime });
+        source.Tasks.Add(new WorkItem { Title = "归档事项", ArchivedUtc = now.UtcDateTime, GroupName = "项目" });
         source.SetSummary(now.Date, ReportKind.Monthly, "月报\n" + image.Marker, now.UtcDateTime,
             new System.Collections.Generic.List<SummaryImage> { image });
         try
@@ -431,6 +439,10 @@ internal static class StateChecks
                 transferred.Tasks.Single(task => task.Images != null).Images.Single().Png == image.Png &&
                 transferred.FindSummary(now.Date, ReportKind.Monthly).Images.Single().Png == image.Png,
                 "A transfer ZIP retains settings, active and archived tasks, reports, both images, and startup preference.");
+            Check(transferred.Appearance.GroupTaskRows == true &&
+                transferred.TaskGroupNames().SequenceEqual(new[] { "项目", "空分组" }) &&
+                transferred.Tasks.Single(task => task.ArchivedUtc.HasValue).GroupName == "项目",
+                "Full transfers preserve group memberships, distinct and unused groups, and the selected view.");
             using (var stream = File.OpenRead(file))
             using (var zip = new ZipArchive(stream, ZipArchiveMode.Read))
                 Check(zip.Entries.Count == 2 && zip.GetEntry("WorkDesk-data.json") != null && zip.GetEntry("startup.txt") != null,

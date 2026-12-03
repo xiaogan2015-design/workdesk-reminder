@@ -21,7 +21,7 @@ namespace WorkDesk
             SelectedIndex = 0
         };
         private readonly TextBlock selectedFile = Ui.Text("", "Hint");
-        private readonly TextBlock status = Ui.Text("输入关键词，搜索事项标题或事项详情。", "Hint");
+        private readonly TextBlock status = Ui.Text("输入关键词，搜索事项标题、分组或事项详情。", "Hint");
         private readonly ListBox matches = new ListBox { DisplayMemberPath = "Label" };
         private readonly TextBox details = new TextBox {
             IsReadOnly = true, TextWrapping = TextWrapping.Wrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Height = 95
@@ -160,7 +160,7 @@ namespace WorkDesk
         {
             if (running != null) return;
             string phrase = query.Text.Trim();
-            if (phrase.Length == 0) { status.Text = "请输入事项标题或事项详情中的关键词。"; query.Focus(); return; }
+            if (phrase.Length == 0) { status.Text = "请输入事项标题、分组或事项详情中的关键词。"; query.Focus(); return; }
             var searchScope = (TaskSearchScope)scope.SelectedIndex;
             string file = backupPath;
             if (searchScope == TaskSearchScope.BackupFile && file == null) { status.Text = "请先选择一份完整 JSON 备份。"; return; }
@@ -204,6 +204,7 @@ namespace WorkDesk
             edit.IsEnabled = hit != null && hit.CanEdit;
             if (hit == null) { details.Clear(); return; }
             details.Text = hit.Item.Title + Environment.NewLine + hit.Source + "　·　" + taskCaption(hit.Item);
+            if (hit.Item.GroupName != null) details.Text += "　·　分组：" + hit.Item.GroupName;
             if (!String.IsNullOrWhiteSpace(hit.Item.Notes))
                 details.Text += Environment.NewLine + SummaryImage.Reference.Replace(hit.Item.Notes, "[图片]");
             details.ScrollToHome();
