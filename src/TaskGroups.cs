@@ -342,7 +342,7 @@ namespace WorkDesk
             next.Appearance = state.Appearance.Copy();
             next.Appearance.GroupTaskRows = grouped;
             if (!Commit(next)) return;
-            Element<ScrollViewer>("TaskListScroll").ScrollToTop();
+            TaskListScroll.ScrollToTop();
             RenderRows(DateTimeOffset.Now);
         }
 
@@ -391,44 +391,33 @@ namespace WorkDesk
             views.HorizontalAlignment = wrap ? HorizontalAlignment.Left : HorizontalAlignment.Right;
         }
 
-        private Border TaskGroupSection(string key, IEnumerable<WorkItem> items, DateTimeOffset now, ILookup<string, WorkItem> activeChildren)
+        private Border TaskGroupHeader(string key, int count, bool expanded)
         {
             string name = key.Length == 0 ? WorkItem.UngroupedLabel : key;
-            var section = new StackPanel();
-            var rows = new StackPanel();
             var header = new Button { Style = Ui.Style("Quiet") };
             header.HorizontalContentAlignment = HorizontalAlignment.Stretch;
             header.Padding = new Thickness(11, 7, 11, 7);
             AutomationProperties.SetName(header, "分组：" + name);
             var line = new DockPanel();
-            var arrow = new TextBlock { Width = 17 };
-            var count = Ui.Text(items.Count().ToString(Chinese) + " 项", "Hint");
-            DockPanel.SetDock(count, Dock.Right);
-            line.Children.Add(count);
+            var arrow = new TextBlock { Width = 17, Text = expanded ? "▾" : "▸" };
+            var label = Ui.Text(count.ToString(Chinese) + " 项", "Hint");
+            DockPanel.SetDock(label, Dock.Right);
+            line.Children.Add(label);
             line.Children.Add(arrow);
             line.Children.Add(new TextBlock { Text = name, TextTrimming = TextTrimming.CharacterEllipsis, ToolTip = name });
             header.Content = line;
-            section.Children.Add(header);
-            section.Children.Add(rows);
-            Action updateSection = delegate {
-                bool expanded = !collapsedTaskGroups.Contains(key);
-                arrow.Text = expanded ? "▾" : "▸";
-                rows.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
-                AutomationProperties.SetItemStatus(header, (expanded ? "已展开，" : "已折叠，") + count.Text);
-                if (expanded && rows.Children.Count == 0)
-                {
-                    AppendDashboardRows(rows, items, now, true, activeChildren);
-                    ((Border)rows.Children[rows.Children.Count - 1]).BorderThickness = new Thickness(0);
-                }
-            };
+            AutomationProperties.SetItemStatus(header, (expanded ? "已展开，" : "已折叠，") + label.Text);
             header.Click += delegate {
                 if (!collapsedTaskGroups.Add(key)) collapsedTaskGroups.Remove(key);
-                updateSection();
-                UpdateToggleTaskGroups();
+                RenderRows(DateTimeOffset.Now, header.IsKeyboardFocusWithin ? "group:" + key : null, "分组：" + name);
             };
-            updateSection();
-            var border = new Border { Child = section, CornerRadius = new CornerRadius(9), BorderThickness = new Thickness(1),
-                Margin = new Thickness(0, 0, 0, 8) };
+            return TaskGroupBorder(header, true, !expanded);
+        }
+
+        private static Border TaskGroupBorder(UIElement content, bool first, bool last)
+        {
+            var border = new Border { Child = content, CornerRadius = new CornerRadius(first ? 9 : 0, first ? 9 : 0, last ? 9 : 0, last ? 9 : 0),
+                BorderThickness = new Thickness(1, first ? 1 : 0, 1, last ? 1 : 0), Margin = new Thickness(0, 0, 0, last ? 8 : 0) };
             border.SetResourceReference(Border.BorderBrushProperty, "Line");
             return border;
         }

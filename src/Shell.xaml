@@ -193,11 +193,23 @@
                                     </WrapPanel>
                                 </Grid>
                                 <ContentControl x:Name="TaskTableHeading" Visibility="Collapsed" />
-                                <ScrollViewer x:Name="TaskListScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Height="395" Focusable="False" Background="Transparent">
-                                    <Grid Background="Transparent" MinHeight="{Binding ViewportHeight, RelativeSource={RelativeSource AncestorType=ScrollViewer}}">
-                                        <StackPanel x:Name="TaskRows" VerticalAlignment="Top" />
-                                    </Grid>
-                                </ScrollViewer>
+                                <ItemsControl x:Name="TaskRows" Height="395" VirtualizingPanel.IsVirtualizing="True"
+                                              VirtualizingPanel.ScrollUnit="Pixel" VirtualizingPanel.VirtualizationMode="Recycling">
+                                    <ItemsControl.Template>
+                                        <ControlTemplate TargetType="ItemsControl">
+                                            <ScrollViewer x:Name="TaskListScroll" CanContentScroll="True" VerticalScrollBarVisibility="Auto"
+                                                          HorizontalScrollBarVisibility="Disabled" Focusable="False" Background="Transparent">
+                                                <ItemsPresenter />
+                                            </ScrollViewer>
+                                        </ControlTemplate>
+                                    </ItemsControl.Template>
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate><ContentPresenter Content="{Binding View, Mode=OneTime}" /></DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
                             </StackPanel>
                         </Border>
                         <StackPanel x:Name="RightColumn" Grid.Column="2">

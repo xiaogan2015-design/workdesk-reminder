@@ -6,7 +6,7 @@
 
 [查看历史版本](https://codehub-g.huawei.com/g00618307/workdesk-reminder/files/releases) · [查看版本记录](https://codehub-g.huawei.com/g00618307/workdesk-reminder/files/main/CHANGELOG.md)
 
-当前版本为 **v2.0.3**，本页截图使用隔离样例数据拍摄。[下载单文件 EXE](https://codehub-dg-g.huawei.com/api/v4/projects/6373328/repository/files/release%2FWorkDesk-v2.0.3.exe/raw?ref=v2.0.3)（346,624 字节），SHA-256：`cc3d87c0ff33e6f9fea3fb78c6435f0cea93a9a103511b1ff266444b7617495e`。
+当前版本为 **v2.0.4**，本页截图使用隔离样例数据拍摄。[下载单文件 EXE](https://codehub-dg-g.huawei.com/api/v4/projects/6373328/repository/files/release%2FWorkDesk-v2.0.4.exe/raw?ref=v2.0.4)（350,208 字节），SHA-256：`84a96454732f31b28efc7270342d786b0cbeaecb48718c36b25b907cde20267c`。
 
 支持安装了 .NET Framework 4.8 或 4.8.1 的 Windows 10／11。更新前，建议先导出完整备份，并从托盘退出旧版，再运行新版 EXE。
 

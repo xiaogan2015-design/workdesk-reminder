@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Windows;
@@ -8,6 +9,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 
 namespace WorkDesk
 {
@@ -20,6 +22,9 @@ namespace WorkDesk
         private TaskFilter filter;
         private TaskEditor taskEditor;
         private long clockMinute;
+        private bool dashboardDirty;
+        private DateTimeOffset dashboardRenderedAt;
+        private long dashboardNextChangeUtcTicks;
 
         public MainWindow(StateStore store, WorkState state)
         {
@@ -40,13 +45,15 @@ namespace WorkDesk
             Content = shell;
 
             Element<Button>("NewTask").Click += delegate { EditTask(null); };
-            var taskList = Element<ScrollViewer>("TaskListScroll");
+            var taskList = TaskListScroll;
             taskList.PreviewMouseLeftButtonDown += delegate(object sender, MouseButtonEventArgs e) {
                 if (e.ClickCount != 2 || page != DeskPage.Desk || taskEditor != null || state.Appearance.DisableDoubleClickCreate) return;
-                var rows = Element<StackPanel>("TaskRows");
+                var rows = Element<ItemsControl>("TaskRows");
+                if (taskList.ScrollableHeight > 0) return;
+                var last = rows.ItemContainerGenerator.ContainerFromIndex(rows.Items.Count - 1) as FrameworkElement;
                 var point = e.GetPosition(taskList);
                 if (point.X < 0 || point.X >= taskList.ViewportWidth || point.Y < 0 || point.Y >= taskList.ViewportHeight ||
-                    e.GetPosition(rows).Y <= rows.ActualHeight) return;
+                    last == null || point.Y <= last.TranslatePoint(new Point(0, last.ActualHeight), taskList).Y) return;
                 e.Handled = true;
                 EditTask(null);
             };
@@ -69,13 +76,22 @@ namespace WorkDesk
                     EditTask(null);
                 }
             };
-            Activated += delegate { RefreshDashboard(); };
+            Activated += delegate { RefreshClock(DateTimeOffset.Now); };
             RefreshDashboard();
             if (store.Recovered) Banner("已从上一份有效备份恢复。下次保存将修复主数据文件。");
         }
 
         internal WorkState State { get { return state; } }
         internal T Element<T>(string name) where T : FrameworkElement { return (T)shell.FindName(name); }
+        internal ScrollViewer TaskListScroll
+        {
+            get
+            {
+                var rows = Element<ItemsControl>("TaskRows");
+                rows.ApplyTemplate();
+                return (ScrollViewer)rows.Template.FindName("TaskListScroll", rows);
+            }
+        }
 
         internal void ShowWorkspace()
         {
@@ -83,15 +99,22 @@ namespace WorkDesk
             if (!IsVisible) Show();
             if (WindowState == WindowState.Minimized) WindowState = summaryFullScreen ? WindowState.Maximized : WindowState.Normal;
             Activate();
+            RefreshClock(DateTimeOffset.Now);
         }
 
         internal void RefreshClock(DateTimeOffset now)
         {
+            if (!IsVisible || WindowState == WindowState.Minimized) return;
+            if (page == DeskPage.Desk)
+            {
+                if (dashboardDirty || now.Date != dashboardRenderedAt.Date || now.Offset != dashboardRenderedAt.Offset ||
+                    now < dashboardRenderedAt || now.UtcTicks >= dashboardNextChangeUtcTicks) RefreshDashboard(now);
+                return;
+            }
             long minute = now.Ticks / TimeSpan.TicksPerMinute;
             if (clockMinute == minute) return;
             clockMinute = minute;
-            if (page == DeskPage.Desk) RefreshDashboard();
-            else Element<TextBlock>("DateLabel").Text = now.ToString("M月d日 dddd", Chinese);
+            Element<TextBlock>("DateLabel").Text = now.ToString("M月d日 dddd", Chinese);
             if (page == DeskPage.Planning && planningDay != now.Date) RefreshPlanning(now);
         }
 
@@ -107,6 +130,7 @@ namespace WorkDesk
             {
                 store.Save(next);
                 state = next;
+                dashboardDirty = true;
                 return true;
             }
             catch (Exception ex)
@@ -121,11 +145,33 @@ namespace WorkDesk
 
         internal void RefreshDashboard()
         {
-            var now = DateTimeOffset.Now;
+            RefreshDashboard(DateTimeOffset.Now);
+        }
+
+        private void RefreshDashboard(DateTimeOffset now)
+        {
             var active = state.Tasks.Where(t => !t.ArchivedUtc.HasValue);
-            int pending = active.Count(t => !t.CompletedUtc.HasValue);
-            int overdue = active.Count(t => t.IsOverdue(now.UtcDateTime));
-            int finished = active.Count(t => t.CompletedUtc.HasValue && t.CompletedUtc.Value.ToLocalTime().Date == now.Date);
+            int pending = 0;
+            int overdue = 0;
+            int finished = 0;
+            long nextChange = Int64.MaxValue;
+            foreach (var item in active)
+            {
+                if (item.CompletedUtc.HasValue)
+                {
+                    if (item.CompletedUtc.Value.ToLocalTime().Date == now.Date) finished++;
+                    continue;
+                }
+                pending++;
+                if (item.IsOverdue(now.UtcDateTime)) overdue++;
+                else if (item.DueUtc.HasValue)
+                {
+                    long due = item.DueUtc.Value.Ticks;
+                    long reminder = due - item.LeadMinutes * TimeSpan.TicksPerMinute;
+                    long change = reminder > now.UtcTicks ? Math.Min(reminder, due) : due;
+                    nextChange = Math.Min(nextChange, change);
+                }
+            }
             Element<TextBlock>("DateLabel").Text = now.ToString("M月d日 dddd", Chinese);
             Element<TextBlock>("PendingCount").Text = pending.ToString(Chinese);
             Element<TextBlock>("OverdueCount").Text = overdue.ToString(Chinese);
@@ -135,6 +181,9 @@ namespace WorkDesk
             RefreshSideCards(now.Date);
             RenderFilters();
             RenderRows(now);
+            dashboardRenderedAt = now;
+            dashboardNextChangeUtcTicks = nextChange;
+            dashboardDirty = false;
         }
 
         private void RenderFilters()
@@ -166,7 +215,7 @@ namespace WorkDesk
         {
             filter = choice;
             RefreshDashboard();
-            Element<ScrollViewer>("TaskListScroll").ScrollToTop();
+            TaskListScroll.ScrollToTop();
             if (!jumpToList) return;
             var card = Element<Border>("TaskCard");
             var pageScroll = Element<ScrollViewer>("PageScroll");
@@ -176,10 +225,25 @@ namespace WorkDesk
             ((Button)Element<WrapPanel>("Filters").Children[(int)choice]).Focus();
         }
 
-        private void RenderRows(DateTimeOffset now)
+        private sealed class DashboardRow
         {
-            var rows = Element<StackPanel>("TaskRows");
-            rows.Children.Clear();
+            internal readonly string Key;
+            internal bool LastInGroup;
+            private readonly Func<DashboardRow, FrameworkElement> create;
+
+            internal DashboardRow(string key, Func<DashboardRow, FrameworkElement> create)
+            {
+                Key = key;
+                this.create = create;
+            }
+
+            public FrameworkElement View { get { return create(this); } }
+        }
+
+        private void RenderRows(DateTimeOffset now, string focusKey = null, string focusName = null)
+        {
+            var control = Element<ItemsControl>("TaskRows");
+            var rows = new List<DashboardRow>();
             var items = state.FilterTasks(filter, now).ToArray();
             var activeChildren = state.Tasks.Where(item => item.ParentId != null && !item.ArchivedUtc.HasValue).ToLookup(item => item.ParentId);
             var groups = GroupTaskRows ? items.ToLookup(item => item.GroupName ?? "", StringComparer.OrdinalIgnoreCase) : null;
@@ -189,16 +253,55 @@ namespace WorkDesk
             if (items.Length == 0)
             {
                 string message = filter == TaskFilter.Pending ? "没有待办事项。点击「新建事项」来添加。" : "这个筛选下暂时没有事项。";
-                var empty = Ui.Text(message, "Hint");
-                empty.Margin = new Thickness(0, 15, 0, 16);
-                rows.Children.Add(empty);
-                return;
+                rows.Add(new DashboardRow(null, _ => {
+                    var empty = Ui.Text(message, "Hint");
+                    empty.Margin = new Thickness(0, 15, 0, 16);
+                    return empty;
+                }));
             }
-            if (groups != null)
+            else if (groups != null)
             {
-                foreach (string name in visibleTaskGroups) rows.Children.Add(TaskGroupSection(name, groups[name], now, activeChildren));
+                foreach (string name in visibleTaskGroups)
+                {
+                    string key = name;
+                    bool expanded = !collapsedTaskGroups.Contains(key);
+                    var group = groups[key];
+                    rows.Add(new DashboardRow("group:" + key, _ => TaskGroupHeader(key, group.Count(), expanded)));
+                    if (!expanded) continue;
+                    AppendDashboardRows(rows, group, now, true, activeChildren);
+                    rows[rows.Count - 1].LastInGroup = true;
+                }
             }
             else AppendDashboardRows(rows, items, now, false, activeChildren);
+            control.ItemsSource = rows;
+            if (subtaskToReveal != null) RevealDashboardRow(control, rows, "task:" + subtaskToReveal, null);
+            else if (focusKey != null) RevealDashboardRow(control, rows, focusKey, focusName);
+        }
+
+        private void RevealDashboardRow(ItemsControl control, List<DashboardRow> rows, string key, string focusName)
+        {
+            int index = rows.FindIndex(row => row.Key == key);
+            if (index < 0) return;
+            Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(delegate {
+                if (!ReferenceEquals(control.ItemsSource, rows) || !control.IsVisible) return;
+                control.UpdateLayout();
+                var presenter = (ItemsPresenter)TaskListScroll.Content;
+                var panel = (VirtualizingStackPanel)VisualTreeHelper.GetChild(presenter, 0);
+                panel.BringIndexIntoViewPublic(index);
+                var container = control.ItemContainerGenerator.ContainerFromIndex(index) as FrameworkElement;
+                if (container == null) return;
+                container.BringIntoView();
+                if (focusName != null) FocusDashboardButton(container, focusName);
+            }));
+        }
+
+        private static bool FocusDashboardButton(DependencyObject node, string name)
+        {
+            var button = node as Button;
+            if (button != null && AutomationProperties.GetName(button) == name) return button.Focus();
+            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(node); i++)
+                if (FocusDashboardButton(VisualTreeHelper.GetChild(node, i), name)) return true;
+            return false;
         }
 
         private Border TaskRow(WorkItem item, DateTimeOffset now, StackPanel actions = null, bool dashboard = false, bool insideGroup = false,

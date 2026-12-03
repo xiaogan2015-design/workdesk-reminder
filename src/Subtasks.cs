@@ -7,7 +7,6 @@ using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Media;
 using System.Windows.Shapes;
-using System.Windows.Threading;
 
 namespace WorkDesk
 {
@@ -16,41 +15,48 @@ namespace WorkDesk
         private readonly HashSet<Tuple<TaskFilter, string>> collapsedSubtasks = new HashSet<Tuple<TaskFilter, string>>();
         private string subtaskToReveal;
 
-        private void AppendDashboardRows(Panel rows, IEnumerable<WorkItem> items, DateTimeOffset now, bool grouped,
+        private void AppendDashboardRows(List<DashboardRow> rows, IEnumerable<WorkItem> items, DateTimeOffset now, bool grouped,
             ILookup<string, WorkItem> activeChildren)
         {
-            var list = items.ToArray();
+            var list = items as WorkItem[] ?? items.ToArray();
             var visibleParents = new HashSet<string>(list.Where(item => item.ParentId == null).Select(item => item.Id));
             var children = list.Where(item => item.ParentId != null && visibleParents.Contains(item.ParentId)).ToLookup(item => item.ParentId);
             bool showBranches = list.Any(item => activeChildren[item.Id].Any());
             foreach (var item in list)
             {
                 if (item.ParentId != null && visibleParents.Contains(item.ParentId)) continue;
-                var visibleChildren = children[item.Id].ToArray();
-                var childRows = visibleChildren.Select(child => TaskRow(child, now, null, true, grouped, nested: true, showBranches: showBranches)).ToArray();
+                var visibleChildren = children[item.Id];
                 var allChildren = activeChildren[item.Id];
-                string note = null;
-                Button toggle = null;
-                if (allChildren.Any())
-                {
-                    note = allChildren.Count(child => child.CompletedUtc.HasValue).ToString(Chinese) + "/" +
-                        allChildren.Count().ToString(Chinese) + " 子事项";
-                    if (childRows.Length != 0) toggle = CreateSubtaskToggle(item, childRows);
-                }
-                else if (item.ParentId != null)
-                {
-                    var parent = FindParentForDisplay(item.ParentId);
-                    if (parent != null) note = "所属父事项：" + parent.Title;
-                }
-                var row = TaskRow(item, now, null, true, grouped, subtaskToggle: toggle, relationship: note, showBranches: showBranches);
-                rows.Children.Add(row);
-                BringNewSubtaskIntoView(item, row);
-                for (int i = 0; i < childRows.Length; i++)
-                {
-                    rows.Children.Add(childRows[i]);
-                    BringNewSubtaskIntoView(visibleChildren[i], childRows[i]);
-                }
+                bool hasVisibleChildren = visibleChildren.Any();
+                var key = Tuple.Create(filter, item.Id);
+                bool expanded = hasVisibleChildren && !collapsedSubtasks.Contains(key);
+                rows.Add(new DashboardRow("task:" + item.Id, entry => {
+                    string note = null;
+                    if (allChildren.Any())
+                        note = allChildren.Count(child => child.CompletedUtc.HasValue).ToString(Chinese) + "/" +
+                            allChildren.Count().ToString(Chinese) + " 子事项";
+                    else if (item.ParentId != null)
+                    {
+                        var parent = FindParentForDisplay(item.ParentId);
+                        if (parent != null) note = "所属父事项：" + parent.Title;
+                    }
+                    var toggle = hasVisibleChildren ? CreateSubtaskToggle(item, key, expanded) : null;
+                    var row = TaskRow(item, now, null, true, grouped, subtaskToggle: toggle, relationship: note, showBranches: showBranches);
+                    return FrameDashboardTask(row, grouped, entry.LastInGroup);
+                }));
+                if (!expanded) continue;
+                foreach (var child in visibleChildren)
+                    rows.Add(new DashboardRow("task:" + child.Id, entry =>
+                        FrameDashboardTask(TaskRow(child, now, null, true, grouped, nested: true, showBranches: showBranches),
+                            grouped, entry.LastInGroup)));
             }
+        }
+
+        private static Border FrameDashboardTask(Border row, bool grouped, bool last)
+        {
+            if (!grouped) return row;
+            if (last) row.BorderThickness = new Thickness(0);
+            return TaskGroupBorder(row, false, last);
         }
 
         private WorkItem FindParentForDisplay(string id)
@@ -59,32 +65,16 @@ namespace WorkDesk
             catch (Exception) { return null; }
         }
 
-        private void BringNewSubtaskIntoView(WorkItem item, Border row)
+        private Button CreateSubtaskToggle(WorkItem parent, Tuple<TaskFilter, string> key, bool expanded)
         {
-            if (item.Id != subtaskToReveal) return;
-            Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(row.BringIntoView));
-        }
-
-        private Button CreateSubtaskToggle(WorkItem parent, Border[] rows)
-        {
-            var button = TaskRowButton("M 4,6 L 8,10 L 12,6", "", null);
-            var icon = (Path)((Grid)button.Content).Children[0];
-            var down = icon.Data;
-            var right = Geometry.Parse("M 6,4 L 10,8 L 6,12");
-            var key = Tuple.Create(filter, parent.Id);
-            Action update = delegate {
-                bool expanded = !collapsedSubtasks.Contains(key);
-                icon.Data = expanded ? down : right;
-                var label = (expanded ? "折叠子事项：" : "展开子事项：") + parent.Title;
-                AutomationProperties.SetName(button, label);
-                button.ToolTip = label;
-                foreach (var row in rows) row.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
-            };
+            string label = (expanded ? "折叠子事项：" : "展开子事项：") + parent.Title;
+            var button = TaskRowButton(expanded ? "M 4,6 L 8,10 L 12,6" : "M 6,4 L 10,8 L 6,12", label, null);
             button.Click += delegate {
                 if (!collapsedSubtasks.Add(key)) collapsedSubtasks.Remove(key);
-                update();
+                bool keepFocus = button.IsKeyboardFocusWithin;
+                RenderRows(DateTimeOffset.Now, keepFocus ? "task:" + parent.Id : null,
+                    (expanded ? "展开子事项：" : "折叠子事项：") + parent.Title);
             };
-            update();
             return button;
         }
 

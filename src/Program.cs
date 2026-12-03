@@ -4,13 +4,15 @@ using System.Reflection;
 using System.Threading;
 using System.Windows;
 using System.Windows.Markup;
+using System.Windows.Interop;
+using System.Windows.Media;
 
 [assembly: AssemblyTitle("待办笔记 · WorkDesk")]
 [assembly: AssemblyProduct("待办笔记")]
 [assembly: AssemblyDescription("Windows 工作待办与总结")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8", FrameworkDisplayName = ".NET Framework 4.8")]
-[assembly: AssemblyVersion("2.0.3.0")]
-[assembly: AssemblyFileVersion("2.0.3.0")]
+[assembly: AssemblyVersion("2.0.4.0")]
+[assembly: AssemblyFileVersion("2.0.4.0")]
 
 namespace WorkDesk
 {
@@ -70,6 +72,7 @@ namespace WorkDesk
 
         internal static void LoadTheme(Application app)
         {
+            RenderOptions.ProcessRenderMode = RenderMode.SoftwareOnly;
             app.Resources.MergedDictionaries.Add((ResourceDictionary)LoadXaml("Theme.xaml"));
             AppearancePalette.Apply(app.Resources, ThemeColor.ClassicPurple, WorkspaceStyle.Original);
         }

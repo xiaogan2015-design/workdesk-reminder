@@ -94,14 +94,14 @@ namespace WorkDesk
                 if (page == DeskPage.Summary) SizeSummaryLayout();
             };
             pageScroll.PreviewMouseWheel += delegate(object sender, MouseWheelEventArgs e) { ContinueScrollAtEdge(pageScroll, e); };
-            Element<ScrollViewer>("TaskListScroll").LayoutUpdated += delegate { SizeTaskList(); };
+            Element<ItemsControl>("TaskRows").LayoutUpdated += delegate { SizeTaskList(); };
             Element<DockPanel>("PageHeader").SizeChanged += delegate { if (page == DeskPage.Summary) SizeSummaryLayout(); };
         }
 
         private void SizeTaskList()
         {
             if (page != DeskPage.Desk) return;
-            var list = Element<ScrollViewer>("TaskListScroll");
+            var list = Element<ItemsControl>("TaskRows");
             var content = Element<StackPanel>("PageContent");
             var card = Element<Border>("TaskCard");
             var viewport = Element<ScrollViewer>("PageScroll").ViewportHeight;
@@ -262,7 +262,7 @@ namespace WorkDesk
         internal void RefreshTaskViews()
         {
             if (page == DeskPage.Archive) RefreshArchivedTasks();
-            if (page == DeskPage.Desk) RefreshDashboard();
+            if (page == DeskPage.Desk && IsVisible && WindowState != WindowState.Minimized) RefreshDashboard();
             if (page == DeskPage.Planning) RefreshPlanning(DateTimeOffset.Now);
         }
 

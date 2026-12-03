@@ -27,8 +27,15 @@ namespace WorkDesk
             {
                 var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
                 Program.LoadTheme(app);
+                Check(RenderOptions.ProcessRenderMode == System.Windows.Interop.RenderMode.SoftwareOnly,
+                    "WorkDesk uses software rendering.");
                 if (args.Contains("--groups")) CheckTaskGroupVisuals(store);
                 else if (args.Contains("--subtasks")) CheckSubtasks(store);
+                else if (args.Contains("--virtualization"))
+                {
+                    CheckDashboardVirtualization(store);
+                    CheckDashboardRefreshOnRestore(store);
+                }
                 else Run(store);
                 app.Shutdown();
                 Console.WriteLine("Passed {0} desktop checks.", assertions);
@@ -75,7 +82,7 @@ namespace WorkDesk
             Check(Descendants<Button>(sidebar).Select(AutomationProperties.GetName).SequenceEqual(new[] { "工作台", "工作规划", "工作总结", "事项归档", "设置" }),
                 "The sidebar places the archive immediately above Settings.");
             var add = window.Element<Button>("NewTask");
-            var rows = window.Element<StackPanel>("TaskRows");
+            var rows = window.Element<ItemsControl>("TaskRows");
             Check(window.Element<TextBlock>("PendingCount").Text == "0", "An empty dashboard starts at zero.");
             WithEditor(add, editor => {
                 editor.UpdateLayout();
@@ -116,8 +123,8 @@ namespace WorkDesk
                 Click(Descendants<Button>(editor).Single(b => b.Content as string == "保存事项"));
             });
             Check(window.State.Tasks.Single().Title == "核对计划" && !window.State.Tasks[0].DueUtc.HasValue, "Save creates an unscheduled item.");
-            Check(window.Element<TextBlock>("PendingCount").Text == "1" && rows.Children.Count == 1, "Saving refreshes the dashboard.");
-            Check(((Border)rows.Children[0]).Margin.Bottom > 0 && AutomationProperties.GetItemStatus(rows.Children[0]) == "待处理",
+            Check(window.Element<TextBlock>("PendingCount").Text == "1" && rows.Items.Count == 1, "Saving refreshes the dashboard.");
+            Check(((Border)DashboardView(rows, 0)).Margin.Bottom > 0 && AutomationProperties.GetItemStatus(DashboardView(rows, 0)) == "待处理",
                 "Pending items appear in separate cards with a textual status.");
             Check(store.Load().Tasks.Single().Notes == "两条说明\n续行", "The notes are persisted.");
             Click(window.Element<Button>("CopyPlan"));
@@ -129,7 +136,7 @@ namespace WorkDesk
             Check(store.Load().FocusItems(DateTime.Today).Single().Title == "核对计划" &&
                 store.Load().Tasks.Single().Quadrant == TaskQuadrant.Schedule,
                 "Creating a task saves its focus membership and quadrant together.");
-            WithEditor((Border)rows.Children[0], editor => {
+            WithEditor((Border)DashboardView(rows, 0), editor => {
                 Check(Find<CheckBox>(editor, "设为今日重点").IsChecked == true &&
                     Find<ComboBox>(editor, "四象限分类").SelectedIndex == (int)TaskQuadrant.Schedule,
                     "Editing a task displays its saved planning settings.");
@@ -152,11 +159,11 @@ namespace WorkDesk
             Check(window.Element<TextBlock>("PendingCount").Text == "0" && window.Element<TextBlock>("CompletedCount").Text == "1",
                 "Completing an item updates both counts.");
             Click((Button)filters.Children[(int)TaskFilter.Completed]);
-            Check(AutomationProperties.GetItemStatus(rows.Children[0]) == "已完成" &&
+            Check(AutomationProperties.GetItemStatus(DashboardView(rows, 0)) == "已完成" &&
                 Descendants<TextBlock>(rows).Any(block => block.Text == "已完成" && block.Foreground == StatusTone.Completed.Text),
                 "Completed cards visibly use the green state label.");
             var prior = DateTime.Today.AddDays(-1);
-            WithEditor((Border)rows.Children[0], editor => {
+            WithEditor((Border)DashboardView(rows, 0), editor => {
                 Find<DatePicker>(editor, "完成日期").SelectedDate = prior;
                 Find<TextBox>(editor, "完成时间").Text = "15:30";
                 Click(Descendants<Button>(editor).Single(b => b.Content as string == "保存事项"));
@@ -184,6 +191,8 @@ namespace WorkDesk
             CheckSummariesAndReminders(store);
             CheckTaskDeadlineDefaults(store);
             CheckTaskShortcutsAndScrolling(store);
+            CheckDashboardVirtualization(store);
+            CheckDashboardRefreshOnRestore(store);
             CheckTaskArchiving(store);
             CheckHelpPage(store);
             CheckDailySummaryPrefill(store);
@@ -211,10 +220,9 @@ namespace WorkDesk
                 store.Save(state);
                 var window = new MainWindow(store, store.Load());
                 window.Show();
-                var rows = window.Element<StackPanel>("TaskRows");
+                var rows = window.Element<ItemsControl>("TaskRows");
                 var parentRow = Find<Border>(rows, "编辑事项：准备季度复盘");
                 var childRow = Find<Border>(rows, "编辑事项：收集项目进展");
-                var childCheck = Find<CheckBox>(childRow, "标记完成：收集项目进展");
                 var toggle = Find<Button>(parentRow, "折叠子事项：准备季度复盘");
                 string expectedMetadata = layout == WorkspaceStyle.Lines ? "1/2 子事项" : "1/2 子事项 · 团队协作";
                 var parentTitle = Descendants<TextBlock>(parentRow).Single(text => text.FontWeight == FontWeights.SemiBold &&
@@ -237,14 +245,14 @@ namespace WorkDesk
                         return Math.Abs(center - button.ActualHeight / 2) <= 1;
                     }), "Every layout places the toggle first and centers the geometry of each icon vertically.");
                 Click(toggle);
-                Check(childCheck.Visibility == Visibility.Visible && childRow.Visibility == Visibility.Collapsed,
-                    "Collapsing the branch hides its child row.");
+                Check(!Descendants<Border>(rows).Any(row => AutomationProperties.GetName(row) == "编辑事项：收集项目进展"),
+                    "Collapsing the branch removes its child from the realized list.");
                 var filters = window.Element<WrapPanel>("Filters").Children.Cast<Button>().ToArray();
                 Click(filters[(int)TaskFilter.Overdue]);
                 Check(Find<Border>(rows, "编辑事项：收集项目进展").Visibility == Visibility.Visible,
                     "A collapsed branch in Pending does not carry over into the Overdue filter.");
                 Click(Find<Button>(rows, "折叠子事项：准备季度复盘"));
-                Check(Find<Border>(rows, "编辑事项：收集项目进展").Visibility == Visibility.Collapsed,
+                Check(!Descendants<Border>(rows).Any(row => AutomationProperties.GetName(row) == "编辑事项：收集项目进展"),
                     "The current date filter has an independent, working collapse button.");
                 Click(filters[(int)TaskFilter.Completed]);
                 var completedRow = Find<Border>(rows, "编辑事项：整理关键指标");
@@ -285,7 +293,7 @@ namespace WorkDesk
 
             var desk = new MainWindow(store, store.Load());
             desk.Show();
-            var pendingRows = desk.Element<StackPanel>("TaskRows");
+            var pendingRows = desk.Element<ItemsControl>("TaskRows");
             var parentCheck = Find<CheckBox>(pendingRows, "标记完成：准备季度复盘");
             DismissSubtaskPrompt(desk, delegate { parentCheck.IsChecked = true; });
             Check(parentCheck.IsChecked == false && !store.Load().FindTask(parent.Id).CompletedUtc.HasValue,
@@ -374,7 +382,7 @@ namespace WorkDesk
             var window = new MainWindow(store, store.Load()) { Width = 1100 };
             window.Show();
             window.UpdateLayout();
-            var rows = window.Element<StackPanel>("TaskRows");
+            var rows = window.Element<ItemsControl>("TaskRows");
             string[] groupNames = { "分组：项目交付", "分组：团队协作", "分组：未分组" };
             Check(Descendants<Button>(rows).Select(AutomationProperties.GetName).Where(name => name.StartsWith("分组：")).SequenceEqual(groupNames),
                 "Workspaces with groups use the grouped view by default and put ungrouped items last.");
@@ -398,7 +406,7 @@ namespace WorkDesk
                 "Only groups with matching tasks appear and show counts for the current filter.");
             Click(window.Element<WrapPanel>("Filters").Children.OfType<Button>().First());
             Click(window.Element<Button>("FlatTasks"));
-            Check(store.Load().Appearance.GroupTaskRows == false && rows.Children.Count == 4 &&
+            Check(store.Load().Appearance.GroupTaskRows == false && rows.Items.Count == 4 &&
                 Descendants<TextBlock>(rows).Any(text => text.Inlines.OfType<Run>().Any(run => run.Text == "  ·  项目交付")),
                 "Flat view shows group labels inline and saves the view preference.");
             Click(window.Element<Button>("GroupedTasks"));
@@ -517,7 +525,7 @@ namespace WorkDesk
                 var card = reopened.Element<Border>("TaskCard");
                 var mode = reopened.Element<Button>("ToggleTaskGroups");
                 Check(mode.IsVisible && mode.TranslatePoint(new Point(mode.ActualWidth, 0), card).X <= card.ActualWidth &&
-                    Find<Border>(reopened.Element<StackPanel>("TaskRows"), "编辑事项：内部讨论").IsVisible,
+                    Find<Border>(reopened.Element<ItemsControl>("TaskRows"), "编辑事项：内部讨论").IsVisible,
                     "The grouped controls and task rows fit the narrow workbench in layout " + style + ".");
                 reopened.Close();
             }
@@ -679,8 +687,8 @@ namespace WorkDesk
             store.Save(state);
             var window = new MainWindow(store, store.Load());
             window.Show();
-            var rows = window.Element<StackPanel>("TaskRows");
-            WithEditor((Border)rows.Children[0], editor => {
+            var rows = window.Element<ItemsControl>("TaskRows");
+            WithEditor((Border)DashboardView(rows, 0), editor => {
                 var details = Find<SummaryEditor>(editor, "事项详情（选填）");
                 SetBody(details, "详情第一行\n详情第二行");
                 details.CaretPosition = details.Document.ContentEnd;
@@ -703,7 +711,7 @@ namespace WorkDesk
             Check(attachment.FileId != null && File.Exists(attachment.ImagePath) &&
                 !File.ReadAllText(store.FilePath).Contains(Convert.ToBase64String(png)),
                 "Task images are saved as separate PNG files.");
-            WithEditor((Border)rows.Children[0], editor => {
+            WithEditor((Border)DashboardView(rows, 0), editor => {
                 var details = Find<SummaryEditor>(editor, "事项详情（选填）");
                 var images = new List<SummaryImage>();
                 Check(details.ReadMarkdown(images) == task.Notes && images.Single().ReadPng().SequenceEqual(png),
@@ -792,15 +800,16 @@ namespace WorkDesk
             var rightCards = window.Element<StackPanel>("RightColumn").Children.Cast<Border>().ToArray();
             var nav = window.Element<WrapPanel>("NavigationItems");
             var actions = new[] { "OpenFocus", "TodaySummary", "OpenSettings" }.Select(window.Element<Button>).ToArray();
-            var rows = window.Element<StackPanel>("TaskRows");
-            var taskList = window.Element<ScrollViewer>("TaskListScroll");
+            var rows = window.Element<ItemsControl>("TaskRows");
+            var taskList = window.TaskListScroll;
             var heading = window.Element<ContentControl>("TaskTableHeading");
             var create = window.Element<Button>("NewTask");
             window.Show();
             window.UpdateLayout();
-            Check(((Grid)taskList.Content).ActualHeight >= taskList.ViewportHeight - 1 &&
-                rows.ActualHeight + 10 < ((Grid)taskList.Content).ActualHeight &&
-                VisualTreeHelper.HitTest(taskList, new Point(20, rows.ActualHeight + 10)) != null,
+            var realizedRow = DashboardView(rows, 0);
+            double belowRow = realizedRow.TranslatePoint(new Point(0, realizedRow.ActualHeight), taskList).Y + 10;
+            Check(belowRow < taskList.ViewportHeight &&
+                VisualTreeHelper.HitTest(taskList, new Point(20, belowRow)) != null,
                 "The blank area below task rows remains an interactive surface.");
             using (var host = new DesktopHost(Application.Current, window))
             {
@@ -825,18 +834,25 @@ namespace WorkDesk
                 var icons = new System.Collections.Generic.HashSet<string>();
                 for (int palette = 0; palette < colors.Length; palette++)
                 {
-                    palettes.SelectedIndex = palette;
                     for (int layout = 0; layout < layouts.Items.Count; layout++)
                     {
+                        Click(window.Element<Button>("SettingsNav"));
+                        palettes = Find<ComboBox>(window, "配色");
+                        layouts = Find<ComboBox>(window, "布局样式");
+                        showNotes = Find<CheckBox>(window, "事项列表显示事项详情");
+                        doubleClickCreate = Descendants<CheckBox>(window).Single(box => box.Content as string == "双击清单空白处新建事项");
+                        apply = Descendants<Button>(window).Single(button => button.Content as string == "应用外观");
+                        palettes.SelectedIndex = palette;
                         layouts.SelectedIndex = layout;
                         showNotes.IsChecked = layout % 2 == 1;
                         doubleClickCreate.IsChecked = layout % 2 == 0;
                         Click(apply);
+                        Click(window.Element<Button>("DeskNav"));
                         window.UpdateLayout();
-                        Check(Descendants<Button>(rows).Count() == 2 && ((Border)rows.Children[0]).Focusable &&
-                            AutomationProperties.GetName(rows.Children[0]) == "编辑事项：核对工作台布局",
+                        Check(Descendants<Button>(rows).Count() == 2 && ((Border)DashboardView(rows, 0)).Focusable &&
+                            AutomationProperties.GetName(DashboardView(rows, 0)) == "编辑事项：核对工作台布局",
                             "Every workbench layout offers a focusable row with two separate actions.");
-                        var taskLine = (Grid)((Border)rows.Children[0]).Child;
+                        var taskLine = (Grid)((Border)DashboardView(rows, 0)).Child;
                         Check(taskLine.ColumnDefinitions.Count == 5 &&
                             taskLine.Children.Cast<UIElement>().Select(Grid.GetColumn).OrderBy(i => i).SequenceEqual(new[] { 0, 1, 2, 3, 4 }) &&
                             Descendants<TextBlock>(taskLine).Single(label => label.Text == "核对工作台布局").TextWrapping == TextWrapping.NoWrap &&
@@ -844,7 +860,7 @@ namespace WorkDesk
                             "Every workbench layout keeps title, status and time in one row.");
                         if (layout == (int)WorkspaceStyle.Original || layout == (int)WorkspaceStyle.TopNav ||
                             layout == (int)WorkspaceStyle.Cards)
-                            Check(((Border)rows.Children[0]).Background == StatusTone.Overdue.Card(new Thickness()).Background,
+                            Check(((Border)DashboardView(rows, 0)).Background == StatusTone.Overdue.Card(new Thickness()).Background,
                                 "Colored task cards remain in the original and top-navigation layouts and appear in the card layout.");
                         bool top = layout == (int)WorkspaceStyle.TopNav;
                         bool compact = layout == (int)WorkspaceStyle.Compact;
@@ -885,13 +901,14 @@ namespace WorkDesk
                 Check(icons.Count == 5, "Each layout provides a different application icon with the same palette.");
                 Check(Grid.GetRow(window.Element<StackPanel>("RightColumn")) == 1,
                     "At the minimum width the compact table gains the full list width and supporting cards move below.");
-                layouts.SelectedIndex = (int)WorkspaceStyle.TopNav;
-                Click(apply);
+                Click(window.Element<Button>("SettingsNav"));
+                Find<ComboBox>(window, "布局样式").SelectedIndex = (int)WorkspaceStyle.TopNav;
+                Click(Descendants<Button>(window).Single(button => button.Content as string == "应用外观"));
                 Click(window.Element<Button>("DeskNav"));
                 window.UpdateLayout();
                 Check(card.BorderThickness == new Thickness(1) && window.Element<Border>("FocusCard").BorderThickness == new Thickness(0) &&
                     window.Element<Border>("TodaySummaryCard").BorderThickness == new Thickness(0) &&
-                    ((Border)rows.Children[0]).BorderThickness == new Thickness(0),
+                    ((Border)DashboardView(rows, 0)).BorderThickness == new Thickness(0),
                     "The task area is outlined while the right cards and task rows have no outline.");
                 Check(create.IsVisible && ReferenceEquals(create.Parent, window.Element<DockPanel>("PageHeader")) &&
                     window.Element<Button>("SearchTasks").IsVisible && window.Element<Button>("CopyPlan").IsVisible,
@@ -917,8 +934,9 @@ namespace WorkDesk
             }
             window.Close();
             var reopened = new MainWindow(store, store.Load());
+            reopened.Show();
             Check(reopened.State.Appearance.HideTaskNotes &&
-                !Descendants<TextBlock>(reopened.Element<StackPanel>("TaskRows")).Any(label => label.Text == "备注必须随布局保留"),
+                !Descendants<TextBlock>(reopened.Element<ItemsControl>("TaskRows")).Any(label => label.Text == "备注必须随布局保留"),
                 "A reopened window preserves hidden notes.");
             Check(Grid.GetRow(reopened.Element<Border>("Sidebar")) == 0 && reopened.State.Appearance.Palette == ThemeColor.NeutralGray,
                 "A fresh window starts with the saved layout and palette.");
@@ -937,7 +955,7 @@ namespace WorkDesk
             Check(header.IsVisible && window.Element<TextBlock>("HeroTitle").Text == "工作台" &&
                 header.IsAncestorOf(window.Element<Button>("NewTask")) && !window.Element<DockPanel>("PageHeader").IsVisible,
                 "The outline workbench has one title band with its new-task action.");
-            var row = (Border)window.Element<StackPanel>("TaskRows").Children[0];
+            var row = (Border)DashboardView(window.Element<ItemsControl>("TaskRows"), 0);
             var cells = (Grid)row.Child;
             var check = Descendants<CheckBox>(cells).Single();
             Check(row.BorderThickness == new Thickness(1) && cells.ColumnDefinitions[0].ActualWidth >= check.DesiredSize.Width &&
@@ -1072,7 +1090,7 @@ namespace WorkDesk
             Check(persisted.DefaultTaskDeadlineMinute == 0, "Midnight is saved and can be loaded.");
             var reopened = new MainWindow(store, persisted);
             reopened.Show();
-            WithEditor(Find<Border>(reopened.Element<StackPanel>("TaskRows"), "编辑事项：保留原截止时间"), editor => {
+            WithEditor(Find<Border>(reopened.Element<ItemsControl>("TaskRows"), "编辑事项：保留原截止时间"), editor => {
                 Check(Find<TextBox>(editor, "截止时间").Text == "12:47" &&
                     Find<DatePicker>(editor, "截止日期").SelectedDate == oldDeadline.Date,
                     "Editing an existing task preserves its saved deadline.");
@@ -1220,7 +1238,7 @@ namespace WorkDesk
             RespondToSummaryDialog(reloaded, delegate { Click(reloaded.Element<Button>("DeskNav")); }, "保存并离开");
             Check(store.Load().FindSummary(today, true) == null &&
                 reloaded.Element<TextBlock>("PageTitle").Text == "工作台", "Save and leave also clears a blank weekly report.");
-            var rows = reloaded.Element<StackPanel>("TaskRows");
+            var rows = reloaded.Element<ItemsControl>("TaskRows");
             Find<CheckBox>(rows, "标记完成：当天截止但未完成").IsChecked = true;
             reloaded.OpenSummary(today, false);
             editor = Find<SummaryEditor>(reloaded, "总结正文");
@@ -1396,7 +1414,7 @@ namespace WorkDesk
 
         private static void CheckDeletePrompt(MainWindow window, StateStore store, bool confirm)
         {
-            var rows = window.Element<StackPanel>("TaskRows");
+            var rows = window.Element<ItemsControl>("TaskRows");
             WithEditor(Find<Border>(rows, "编辑事项：临时事项"), editor => {
                 Exception failure = null;
                 editor.Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(delegate {
@@ -1417,6 +1435,77 @@ namespace WorkDesk
                 if (failure != null) throw new InvalidOperationException("Delete prompt check failed.", failure);
                 Check(editor.IsVisible != confirm, "Cancel leaves the editor open and confirming closes it.");
             });
+        }
+
+        private static void CheckDashboardVirtualization(StateStore store)
+        {
+            foreach (WorkspaceStyle layout in Enum.GetValues(typeof(WorkspaceStyle)))
+            {
+                var state = new WorkState { Appearance = new AppearanceSettings { Layout = layout, GroupTaskRows = false } };
+                for (int i = 0; i < 1000; i++)
+                    state.Tasks.Add(new WorkItem { Title = "长清单 " + i, GroupName = "试用分组", Notes = i % 2 == 0 ? "详情" : null });
+                var window = new MainWindow(store, state) { ShowActivated = false };
+                window.Show();
+                var scroll = window.TaskListScroll;
+                var rows = window.Element<ItemsControl>("TaskRows");
+                window.UpdateLayout();
+                Check(rows.Items.Count == 1000 && DashboardViews(rows).Count() < 100 && DashboardView(rows, 999) == null,
+                    "A long flat dashboard realizes only a small part of the list in every layout.");
+                scroll.ScrollToEnd();
+                window.UpdateLayout();
+                Check(AutomationProperties.GetName(DashboardView(rows, 999)) == "编辑事项：长清单 999" &&
+                    DashboardView(rows, 0) == null && DashboardViews(rows).Count() < 100,
+                    "The end of the list materializes on demand and the scrolled-out top rows are released.");
+                Click(window.Element<Button>("GroupedTasks"));
+                window.UpdateLayout();
+                Check(rows.Items.Count == 1001 && DashboardViews(rows).Count() < 100 && DashboardView(rows, 1000) == null,
+                    "An expanded group with a thousand tasks is virtualized at the row level.");
+                Click(Find<Button>(rows, "分组：试用分组"));
+                Check(rows.Items.Count == 1, "Collapsing a large group removes the rows from the displayed list.");
+                window.Close();
+            }
+        }
+
+        private static void CheckDashboardRefreshOnRestore(StateStore store)
+        {
+            var now = new DateTimeOffset(DateTime.Today.AddHours(12));
+            var state = new WorkState();
+            state.Tasks.Add(new WorkItem { Title = "即将到期的事项", DueUtc = now.UtcDateTime.AddHours(2), LeadMinutes = 30 });
+            state.Tasks.Add(new WorkItem { Title = "今天完成的事项", CompletedUtc = now.UtcDateTime });
+            var window = new MainWindow(store, state) { ShowActivated = false };
+            window.Show();
+            window.RefreshClock(now);
+            var rows = window.Element<ItemsControl>("TaskRows");
+            var firstRow = DashboardView(rows, 0);
+            window.RefreshClock(now.AddMinutes(1));
+            window.Hide();
+            window.RefreshClock(now.AddMinutes(89));
+            window.Show();
+            window.RefreshClock(now.AddMinutes(89));
+            Check(ReferenceEquals(DashboardView(rows, 0), firstRow), "An unchanged dashboard keeps its rows across clock ticks and a tray round trip.");
+            window.RefreshClock(now.AddMinutes(90));
+            Check(AutomationProperties.GetItemStatus(DashboardView(rows, 0)) == StatusTone.Upcoming.Label,
+                "The dashboard updates at the start of the reminder window.");
+            window.Hide();
+            window.RefreshClock(now.AddHours(2));
+            Check(AutomationProperties.GetItemStatus(DashboardView(rows, 0)) == StatusTone.Upcoming.Label,
+                "A hidden dashboard keeps its existing rows even when a deadline passes.");
+            window.Show();
+            window.RefreshClock(now.AddHours(2));
+            Check(AutomationProperties.GetItemStatus(DashboardView(rows, 0)) == StatusTone.Overdue.Label &&
+                window.Element<TextBlock>("OverdueCount").Text == "1", "Restoring after a deadline updates the row and counter.");
+            window.RefreshClock(now.AddDays(1));
+            Check(window.Element<TextBlock>("CompletedCount").Text == "0", "Dashboard refresh still rolls over the local date.");
+            var next = window.State.Copy();
+            next.Tasks.Add(new WorkItem { Title = "后台更新" });
+            window.Hide();
+            Check(window.Commit(next, true), "The sample background change saves while the dashboard is hidden.");
+            window.RefreshTaskViews();
+            Check(rows.Items.Count == 1, "A background save leaves hidden dashboard rows alone.");
+            window.Show();
+            window.RefreshClock(now.AddDays(1));
+            Check(rows.Items.Count == 2, "Restoring the dashboard displays the saved background change.");
+            window.Close();
         }
 
         private static void CheckTaskArchiving(StateStore store)
@@ -1471,7 +1560,7 @@ namespace WorkDesk
                 Check(Find<Button>(page, "恢复归档事项：近期逾期") != null, "Background archiving updates the open archive page.");
                 Click(window.Element<Button>("DeskNav"));
                 Click(window.Element<Button>("CompletedShortcut"));
-                Check(Find<Border>(window.Element<StackPanel>("TaskRows"), "编辑事项：旧已完成") != null,
+                Check(Find<Border>(window.Element<ItemsControl>("TaskRows"), "编辑事项：旧已完成") != null,
                     "A restored completed task appears in the completed list.");
             }
             window.Close();
@@ -1685,30 +1774,30 @@ namespace WorkDesk
             window.Show();
             window.UpdateLayout();
             var page = window.Element<ScrollViewer>("PageScroll");
-            var list = window.Element<ScrollViewer>("TaskListScroll");
-            var rows = window.Element<StackPanel>("TaskRows");
+            var list = window.TaskListScroll;
+            var rows = window.Element<ItemsControl>("TaskRows");
             var tabs = window.Element<WrapPanel>("Filters");
             Check(tabs.Children.Count == 5 && ((Button)tabs.Children[(int)TaskFilter.CompletedToday]).Content as string == "今日完成",
                 "The task list offers a Today Completed filter.");
             state.Tasks.Add(new WorkItem { Title = "昨天完成示例", CompletedUtc = DateTime.Today.AddTicks(-1).ToUniversalTime() });
             Click((Button)tabs.Children[(int)TaskFilter.CompletedToday]);
-            Check(rows.Children.Count == 1 && AutomationProperties.GetItemStatus(tabs.Children[(int)TaskFilter.CompletedToday]) == "已选中",
+            Check(rows.Items.Count == 1 && AutomationProperties.GetItemStatus(tabs.Children[(int)TaskFilter.CompletedToday]) == "已选中",
                 "Today Completed shows only tasks completed on the current local date.");
             Check(Descendants<TextBlock>(rows).Any(label => label.Text.StartsWith("完成于 ")) &&
                 !Descendants<TextBlock>(rows).Any(label => label.Text.Contains("原定")),
                 "Today Completed shows the actual completion time without the original deadline.");
             state.Tasks.RemoveAt(state.Tasks.Count - 1);
             Click(window.Element<Button>("CompletedShortcut"));
-            Check(AutomationProperties.GetItemStatus(tabs.Children[(int)TaskFilter.Completed]) == "已选中" && rows.Children.Count == 1 &&
-                AutomationProperties.GetItemStatus(rows.Children[0]) == "已完成", "Today Completed navigates to the existing Completed filter.");
+            Check(AutomationProperties.GetItemStatus(tabs.Children[(int)TaskFilter.Completed]) == "已选中" && rows.Items.Count == 1 &&
+                AutomationProperties.GetItemStatus(DashboardView(rows, 0)) == "已完成", "Today Completed navigates to the existing Completed filter.");
             Check(!Descendants<TextBlock>(rows).Any(label => label.Text.Contains("原定")),
                 "Completed list also hides the original deadline.");
             Click(window.Element<Button>("OverdueShortcut"));
-            Check(AutomationProperties.GetItemStatus(tabs.Children[2]) == "已选中" && rows.Children.Count == 1 &&
-                AutomationProperties.GetItemStatus(rows.Children[0]) == "已逾期", "The Overdue card opens the overdue task filter.");
+            Check(AutomationProperties.GetItemStatus(tabs.Children[2]) == "已选中" && rows.Items.Count == 1 &&
+                AutomationProperties.GetItemStatus(DashboardView(rows, 0)) == "已逾期", "The Overdue card opens the overdue task filter.");
             Click(window.Element<Button>("PendingShortcut"));
             window.UpdateLayout();
-            Check(AutomationProperties.GetItemStatus(tabs.Children[0]) == "已选中" && rows.Children.Count == 31 &&
+            Check(AutomationProperties.GetItemStatus(tabs.Children[0]) == "已选中" && rows.Items.Count == 31 &&
                 page.VerticalOffset > 0 && list.ScrollableHeight > 0, "The Pending card jumps to a scrollable list of pending tasks.");
             for (int i = 0; i < 30; i++)
                 state.Tasks.Add(new WorkItem { Title = "已完成滚动示例 " + i, CompletedUtc = now });
@@ -1720,7 +1809,7 @@ namespace WorkDesk
             {
                 Click((Button)tabs.Children[index]);
                 window.UpdateLayout();
-                Check(rows.Children.Count == (index == (int)TaskFilter.Completed ? 31 : 1) && (list.ScrollableHeight > 0) == (index == (int)TaskFilter.Completed),
+                Check(rows.Items.Count == (index == (int)TaskFilter.Completed ? 31 : 1) && (list.ScrollableHeight > 0) == (index == (int)TaskFilter.Completed),
                     "Completed has an inner scrollbar, while the short overdue list does not need one.");
                 Check(page.VerticalOffset == pageOffset && card.TranslatePoint(new Point(), page).Y == cardTop &&
                     page.ViewportWidth == viewportWidth, "Switching between long and short filters keeps the workbench in place.");
@@ -1764,7 +1853,7 @@ namespace WorkDesk
             page.ScrollToTop();
             window.UpdateLayout();
             var wheel = new MouseWheelEventArgs(Mouse.PrimaryDevice, 0, -120) { RoutedEvent = Mouse.PreviewMouseWheelEvent };
-            rows.RaiseEvent(wheel);
+            list.RaiseEvent(wheel);
             window.UpdateLayout();
             Check(list.VerticalOffset > 0 && page.VerticalOffset > 0 && wheel.Handled,
                 "At the end of an inner list, the mouse wheel continues scrolling the page.");
@@ -1864,12 +1953,35 @@ namespace WorkDesk
 
         private static IEnumerable<T> Descendants<T>(DependencyObject root) where T : DependencyObject
         {
-            foreach (var child in LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>())
+            var rows = root as ItemsControl;
+            var children = rows != null && rows.Name == "TaskRows"
+                ? DashboardViews(rows)
+                : LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>();
+            foreach (var child in children)
             {
                 var match = child as T;
                 if (match != null) yield return match;
                 foreach (var nested in Descendants<T>(child)) yield return nested;
             }
+        }
+
+        private static IEnumerable<DependencyObject> DashboardViews(ItemsControl rows)
+        {
+            rows.UpdateLayout();
+            return Enumerable.Range(0, rows.Items.Count).Select(index => RealizedDashboardView(rows, index)).Where(view => view != null);
+        }
+
+        private static FrameworkElement DashboardView(ItemsControl rows, int index)
+        {
+            rows.UpdateLayout();
+            return RealizedDashboardView(rows, index);
+        }
+
+        private static FrameworkElement RealizedDashboardView(ItemsControl rows, int index)
+        {
+            var container = rows.ItemContainerGenerator.ContainerFromIndex(index) as ContentPresenter;
+            if (container == null || VisualTreeHelper.GetChildrenCount(container) == 0) return null;
+            return ((ContentPresenter)VisualTreeHelper.GetChild(container, 0)).Content as FrameworkElement;
         }
 
         private static string ReadClipboardText()

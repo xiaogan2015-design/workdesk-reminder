@@ -361,7 +361,7 @@ namespace WorkDesk
             var heading = Element<ContentControl>("TaskTableHeading");
             bool compact = state.Appearance.Layout == WorkspaceStyle.Compact;
             heading.Visibility = compact ? Visibility.Visible : Visibility.Collapsed;
-            Element<ScrollViewer>("TaskListScroll").VerticalScrollBarVisibility = compact ? ScrollBarVisibility.Visible : ScrollBarVisibility.Auto;
+            TaskListScroll.VerticalScrollBarVisibility = compact ? ScrollBarVisibility.Visible : ScrollBarVisibility.Auto;
             heading.Margin = new Thickness(0, 0, compact ? 14 : 0, 0);
             if (!compact) return;
             var grid = TaskTableGrid();
