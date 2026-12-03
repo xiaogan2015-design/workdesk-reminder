@@ -390,7 +390,7 @@ namespace WorkDesk
             views.HorizontalAlignment = wrap ? HorizontalAlignment.Left : HorizontalAlignment.Right;
         }
 
-        private Border TaskGroupSection(string key, IEnumerable<WorkItem> items, DateTimeOffset now)
+        private Border TaskGroupSection(string key, IEnumerable<WorkItem> items, DateTimeOffset now, ILookup<string, WorkItem> activeChildren)
         {
             string name = key.Length == 0 ? WorkItem.UngroupedLabel : key;
             var section = new StackPanel();
@@ -416,7 +416,7 @@ namespace WorkDesk
                 AutomationProperties.SetItemStatus(header, (expanded ? "已展开，" : "已折叠，") + count.Text);
                 if (expanded && rows.Children.Count == 0)
                 {
-                    foreach (var item in items) rows.Children.Add(TaskRow(item, now, null, true, true));
+                    AppendDashboardRows(rows, items, now, true, activeChildren);
                     ((Border)rows.Children[rows.Children.Count - 1]).BorderThickness = new Thickness(0);
                 }
             };

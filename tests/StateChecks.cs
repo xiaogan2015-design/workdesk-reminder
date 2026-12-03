@@ -291,6 +291,7 @@ internal static class StateChecks
             CheckStorageAndBackups(folder, image, today);
             CheckLegacyChecklistData(store, backup, today);
             CheckContentImport(folder, image);
+            CheckSubtaskData(folder, now);
         }
         finally
         {
@@ -308,6 +309,59 @@ internal static class StateChecks
             if (Directory.Exists(folder) && !Directory.EnumerateFileSystemEntries(folder).Any()) Directory.Delete(folder);
         }
         Console.WriteLine("Passed {0} state and reminder checks.", assertions);
+    }
+
+    private static void CheckSubtaskData(string folder, DateTimeOffset now)
+    {
+        var store = new StateStore(Path.Combine(folder, "subtasks"));
+        var parent = new WorkItem { Title = "复盘", GroupName = "团队协作" };
+        var child = new WorkItem { Title = "撰写复盘稿", ParentId = parent.Id, GroupName = parent.GroupName };
+        var archived = new WorkItem { Title = "整理指标", ParentId = parent.Id, GroupName = parent.GroupName, ArchivedUtc = now.UtcDateTime };
+        var state = new WorkState();
+        state.Tasks.AddRange(new[] { parent, child, archived });
+        store.Save(state);
+        var saved = store.Load();
+        int archivedPending;
+        Check(!saved.ArchiveMonths.Single().Items.IsValueCreated && saved.HasTaskChildren(parent.Id) &&
+            saved.UnfinishedTaskChildren(parent.Id, out archivedPending) == 2 && archivedPending == 1,
+            "Archived unfinished children count, without eager archive loading on startup.");
+
+        var moved = saved.Copy();
+        moved.FindTask(parent.Id).GroupName = "项目交付";
+        moved.UpdateTaskChildren(parent.Id, item => item.GroupName = "项目交付");
+        store.Save(moved);
+        Check(store.Load().FindTask(child.Id).GroupName == "项目交付" && store.Load().FindTask(archived.Id).GroupName == "项目交付" &&
+            saved.FindTask(archived.Id).GroupName == "团队协作", "Moving a parent updates active and archived children while preserving old snapshots.");
+
+        string package = Path.Combine(folder, "subtasks-transfer.zip");
+        store.WriteTransferPackage(package, moved, false);
+        bool startup;
+        var restored = StateStore.ReadTransferPackage(package, out startup);
+        Check(restored.FindTask(child.Id).ParentId == parent.Id && restored.FindTask(archived.Id).ParentId == parent.Id,
+            "A transfer package round-trips active and archived links.");
+
+        string markdown = Path.Combine(folder, "subtasks.md");
+        File.WriteAllText(markdown, MarkdownExport.Plan(moved, now));
+        var imported = ContentImport.Read(markdown, true);
+        var fresh = imported.Merge(new WorkState(), true);
+        Check(imported.DetachedSubtasks == 0 && fresh.FindTask(child.Id).ParentId == parent.Id &&
+            fresh.FindTask(archived.Id).ParentId == parent.Id, "A Markdown export round-trips parent IDs even when children precede parents.");
+
+        File.WriteAllText(markdown, "- [ ] Child\n  - 事项标识：child\n  - 父事项标识：parent\n" +
+            "- [ ] Parent\n  - 事项标识：parent\n- [ ] Grandchild\n  - 父事项标识：child\n" +
+            "- [ ] Orphan\n  - 父事项标识：missing\n- [ ] Loop\n  - 事项标识：loop\n  - 父事项标识：loop\n");
+        imported = ContentImport.Read(markdown, true);
+        fresh = imported.Merge(new WorkState(), true);
+        Check(imported.DetachedSubtasks == 3 && fresh.Tasks.Single(item => item.ParentId != null).Id == "child",
+            "Import preserves valid links and detaches missing, deeper and self-referencing links.");
+
+        var deleted = moved.Copy();
+        deleted.Tasks.RemoveAll(item => item.Id == parent.Id);
+        deleted.UpdateTaskChildren(parent.Id, item => item.ParentId = null);
+        store.Save(deleted);
+        saved = store.Load();
+        Check(saved.FindTask(parent.Id) == null && saved.FindTask(child.Id).ParentId == null && saved.FindTask(archived.Id).ParentId == null,
+            "Deleting a parent clears both links while preserving the children.");
     }
 
     private static void CheckContentImport(string parent, SummaryImage image)

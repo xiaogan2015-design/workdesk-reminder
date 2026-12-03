@@ -29,6 +29,7 @@ namespace WorkDesk
         [DataMember(EmitDefaultValue = false)] public bool AutoArchivePaused;
         [DataMember(EmitDefaultValue = false)] public TaskQuadrant Quadrant;
         [DataMember(EmitDefaultValue = false)] public string GroupName;
+        [DataMember(EmitDefaultValue = false)] public string ParentId;
 
         internal static string NormalizeGroupName(string name)
         {
@@ -413,24 +414,53 @@ namespace WorkDesk
             Predicate<string> matches = value => String.Equals(value, name, StringComparison.OrdinalIgnoreCase);
             if (names.RemoveAll(matches) == 0) return false;
             TaskGroups = names;
-            foreach (var task in Tasks.Where(item => matches(item.GroupName))) task.GroupName = null;
-            if (ArchiveMonths != null)
-            {
-                for (int i = 0; i < ArchiveMonths.Count; i++)
-                {
-                    var month = ArchiveMonths[i];
-                    var items = month.Items.Value;
-                    if (!items.Any(item => matches(item.GroupName))) continue;
-                    var updated = items.Select(item => {
-                        if (!matches(item.GroupName)) return item;
-                        var task = item.Copy();
-                        task.GroupName = null;
-                        return task;
-                    }).ToList();
-                    ArchiveMonths[i] = new ArchiveMonth(month.Month, updated);
-                }
-            }
+            UpdateTasks(item => matches(item.GroupName), task => task.GroupName = null, month => true);
             return true;
+        }
+
+        internal bool HasTaskChildren(string id)
+        {
+            return Tasks.Any(item => item.ParentId == id) ||
+                (ArchiveMonths != null && ArchiveMonths.Any(month => month.HasChildrenOf(id)));
+        }
+
+        internal int UnfinishedTaskChildren(string id, out int archived)
+        {
+            archived = Tasks.Count(item => item.ParentId == id && !item.CompletedUtc.HasValue && item.ArchivedUtc.HasValue);
+            if (ArchiveMonths != null)
+                foreach (var month in ArchiveMonths.Where(part => part.HasChildrenOf(id)))
+                    archived += month.Items.Value.Count(item => item.ParentId == id && !item.CompletedUtc.HasValue);
+            return archived + Tasks.Count(item => item.ParentId == id && !item.CompletedUtc.HasValue && !item.ArchivedUtc.HasValue);
+        }
+
+        internal WorkItem FindTask(string id)
+        {
+            return id == null ? null : Tasks.Find(item => item.Id == id) ?? ArchivedTasks().FirstOrDefault(item => item.Id == id);
+        }
+
+        internal void UpdateTaskChildren(string id, Action<WorkItem> update)
+        {
+            UpdateTasks(item => item.ParentId == id, update, month => month.HasChildrenOf(id));
+        }
+
+        private void UpdateTasks(Func<WorkItem, bool> matches, Action<WorkItem> update, Func<ArchiveMonth, bool> includeMonth)
+        {
+            foreach (var task in Tasks.Where(matches)) update(task);
+            if (ArchiveMonths == null) return;
+            for (int i = 0; i < ArchiveMonths.Count; i++)
+            {
+                var month = ArchiveMonths[i];
+                if (!includeMonth(month)) continue;
+                var items = month.Items.Value;
+                if (!items.Any(matches)) continue;
+                var updated = items.Select(item => {
+                    if (!matches(item)) return item;
+                    var task = item.Copy();
+                    update(task);
+                    return task;
+                }).ToList();
+                ArchiveMonths[i] = new ArchiveMonth(month.Month, updated);
+            }
         }
 
         public IEnumerable<WorkItem> FilterTasks(TaskFilter filter, DateTimeOffset now)
@@ -560,6 +590,17 @@ namespace WorkDesk
 
             if (Backup != null && !Backup.IsValid) Backup = null;
             ValidateTasks(Tasks);
+            var tasksById = Tasks.ToDictionary(task => task.Id);
+            foreach (var task in Tasks.Where(item => item.ParentId != null))
+            {
+                WorkItem parent;
+                if (tasksById.TryGetValue(task.ParentId, out parent))
+                {
+                    if (parent.ParentId != null || (parent.CompletedUtc.HasValue && !task.CompletedUtc.HasValue))
+                        throw new InvalidDataException("Invalid WorkDesk subtask relationship.");
+                }
+                else if (Version == 1) throw new InvalidDataException("Missing WorkDesk parent task.");
+            }
             var groups = TaskGroupNames();
             TaskGroups = groups.Count == 0 ? null : groups;
             if (ArchiveMonths != null && (Version != 2 || ArchiveMonths.Any(month => month == null || !month.IsValid) ||

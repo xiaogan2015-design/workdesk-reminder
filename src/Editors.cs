@@ -172,13 +172,14 @@ namespace WorkDesk
         private readonly DateTimeInput dueInput;
         private readonly DateTimeInput completedInput;
         private readonly TextBlock error = Ui.Text("", "Hint");
+        internal bool CreateSubtask { get; private set; }
 
-        public TaskEditor(MainWindow owner, WorkItem item, DateTime initialDeadline, Func<WorkItem, bool, bool> persist)
+        public TaskEditor(MainWindow owner, WorkItem item, DateTime initialDeadline, Func<WorkItem, bool, bool> persist, WorkItem parent)
         {
-            original = item ?? new WorkItem();
+            original = item ?? new WorkItem { ParentId = parent == null ? null : parent.Id, GroupName = parent == null ? null : parent.GroupName };
             this.persist = persist;
             Owner = owner;
-            Title = item == null ? "新建事项" : "编辑事项";
+            Title = item == null ? (parent == null ? "新建事项" : "新建子事项") : (original.ParentId == null ? "编辑事项" : "编辑子事项");
             SetResourceReference(FontFamilyProperty, "InterfaceFont");
             Foreground = owner.Foreground;
             Icon = owner.Icon;
@@ -207,9 +208,19 @@ namespace WorkDesk
             var heading = new TextBlock { Text = Title, FontWeight = FontWeights.Bold };
             heading.SetResourceReference(TextBlock.FontSizeProperty, "NumberSize");
             form.Children.Add(heading);
+            if (original.ParentId != null)
+            {
+                var parentLabel = Ui.Text(parent == null ? "所属父事项暂不可用" : "所属父事项：" + parent.Title, "Hint");
+                parentLabel.Margin = new Thickness(0, 5, 0, 0);
+                form.Children.Add(parentLabel);
+            }
             Ui.Label(form, "事项标题", title);
-            group = new TaskGroupPicker(owner.State.TaskGroupNames(), original.GroupName, name => owner.DeleteTaskGroup(this, name));
-            Ui.Label(form, "分组（选填）", group);
+            if (original.ParentId == null)
+            {
+                group = new TaskGroupPicker(owner.State.TaskGroupNames(), original.GroupName, name => owner.DeleteTaskGroup(this, name));
+                Ui.Label(form, "分组（选填）", group);
+            }
+            else form.Children.Add(Ui.Text("分组：" + (original.GroupName ?? WorkItem.UngroupedLabel), "Hint"));
             var detailPanel = new StackPanel();
             Ui.Label(detailPanel, "事项详情（选填）", notes);
             ((TextBlock)detailPanel.Children[0]).Margin = new Thickness(0, 0, 0, 8);
@@ -280,6 +291,18 @@ namespace WorkDesk
                 var delete = Ui.Button("删除事项", Delete);
                 delete.Foreground = Ui.Color("#A12F49");
                 actions.Children.Add(delete);
+                if (original.ParentId == null && !original.CompletedUtc.HasValue)
+                {
+                    var child = Ui.Button("新建子事项", delegate {
+                        if (completed.IsChecked == true) { error.Text = "请保留父事项为待办，再新建子事项。"; return; }
+                        CreateSubtask = true;
+                        Save(this, new RoutedEventArgs());
+                        if (DialogResult != true) CreateSubtask = false;
+                    }, "Quiet");
+                    child.Margin = new Thickness(8, 0, 0, 0);
+                    child.ToolTip = "保存当前事项后打开子事项编辑窗口";
+                    actions.Children.Add(child);
+                }
             }
             var save = Ui.Button("保存事项", Save, "Primary");
             save.IsDefault = true;
@@ -337,9 +360,10 @@ namespace WorkDesk
                 }
                 finished = value;
             }
+            if (!((MainWindow)Owner).CheckTaskCompletion(this, original, finished)) return;
             var result = original.Copy();
             result.Title = name;
-            result.GroupName = group.GroupName;
+            if (group != null) result.GroupName = group.GroupName;
             var images = new List<SummaryImage>();
             result.Notes = notes.ReadMarkdown(images).Trim();
             if (result.Notes.Length > 40000) { error.Text = "事项详情最多可保存 40000 个字符。"; return; }
@@ -353,8 +377,9 @@ namespace WorkDesk
 
         private void Delete(object sender, RoutedEventArgs e)
         {
-            var prompt = new DeskPrompt(this, "删除事项？", "「" + original.Title + "」将从事项清单移除。此操作无法撤销。",
-                confirm: "删除事项");
+            string message = "「" + original.Title + "」将从事项清单移除。此操作无法撤销。";
+            if (((MainWindow)Owner).State.HasTaskChildren(original.Id)) message += "\n子事项会保留并转为普通事项。";
+            var prompt = new DeskPrompt(this, "删除事项？", message, confirm: "删除事项");
             if (prompt.ShowDialog() != true) return;
             if (persist(null, false)) DialogResult = true;
             else error.Text = "删除未保存。请检查数据文件的访问权限和磁盘空间后重试。";

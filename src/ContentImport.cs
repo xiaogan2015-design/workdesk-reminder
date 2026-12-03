@@ -25,6 +25,7 @@ namespace WorkDesk
         private readonly Dictionary<string, int> focusOrder = new Dictionary<string, int>();
         internal int MissingImages;
         internal int Duplicates;
+        internal int DetachedSubtasks;
         internal int FocusSkipped;
         internal int Added;
 
@@ -113,6 +114,8 @@ namespace WorkDesk
                 }
                 string id = Get(fields, "事项标识");
                 if (!String.IsNullOrWhiteSpace(id)) item.Id = id;
+                string parentId = Get(fields, "父事项标识");
+                if (!String.IsNullOrWhiteSpace(parentId)) item.ParentId = parentId;
                 string group = Get(fields, "分组");
                 if (group != null) item.GroupName = WorkItem.NormalizeGroupName(Unescape(group));
                 item.DueUtc = ReadTime(fields, "截止时间");
@@ -223,19 +226,30 @@ namespace WorkDesk
 
         internal WorkState Merge(WorkState state, bool tasks)
         {
-            Added = Duplicates = FocusSkipped = 0;
+            Added = Duplicates = FocusSkipped = DetachedSubtasks = 0;
             var next = state.Copy();
             if (tasks)
             {
-                var ids = new HashSet<string>(state.Tasks.Concat(state.ArchivedTasks()).Select(item => item.Id), StringComparer.Ordinal);
+                var itemsById = state.Tasks.Concat(state.ArchivedTasks()).ToDictionary(item => item.Id, StringComparer.Ordinal);
                 var addedIds = new HashSet<string>();
                 foreach (var task in Tasks)
                 {
-                    if (!ids.Add(task.Id)) { Duplicates++; continue; }
-                    next.Tasks.Add(task.Copy());
+                    if (itemsById.ContainsKey(task.Id)) { Duplicates++; continue; }
+                    var copy = task.Copy();
+                    itemsById.Add(copy.Id, copy);
+                    next.Tasks.Add(copy);
                     addedIds.Add(task.Id);
                     Added++;
                 }
+                var linked = next.Tasks.Where(item => item.ParentId != null && addedIds.Contains(item.Id)).ToArray();
+                var detached = linked.Where(item => {
+                    WorkItem parent;
+                    return !itemsById.TryGetValue(item.ParentId, out parent) || parent.ParentId != null ||
+                        (parent.CompletedUtc.HasValue && !item.CompletedUtc.HasValue);
+                }).ToArray();
+                foreach (var item in detached) item.ParentId = null;
+                DetachedSubtasks = detached.Length;
+                foreach (var item in linked.Where(task => task.ParentId != null)) item.GroupName = itemsById[item.ParentId].GroupName;
                 var focus = next.FocusItems(DateTime.Today).Select(item => item.Id).ToList();
                 foreach (var entry in focusOrder.Where(entry => addedIds.Contains(entry.Key)).OrderBy(entry => entry.Value))
                 {

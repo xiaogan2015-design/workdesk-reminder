@@ -40,13 +40,18 @@ namespace WorkDesk
     {
         [DataMember] public string Month;
         [DataMember] public string FileId;
+        [DataMember(EmitDefaultValue = false)] public string[] SubtaskParentIds;
         internal Lazy<List<WorkItem>> Items;
 
         public ArchiveMonth(string month, List<WorkItem> items)
         {
             Month = month;
             Items = new Lazy<List<WorkItem>>(() => items);
+            var parents = items.Where(item => item.ParentId != null).Select(item => item.ParentId).Distinct().ToArray();
+            SubtaskParentIds = parents.Length == 0 ? null : parents;
         }
+
+        internal bool HasChildrenOf(string id) { return SubtaskParentIds != null && SubtaskParentIds.Contains(id); }
 
         public bool IsValid
         {

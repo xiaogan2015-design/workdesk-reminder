@@ -71,6 +71,7 @@ namespace WorkDesk
                 string message = "新增 " + imported.Added + " 条，重复跳过 " + imported.Duplicates + " 条。\n" +
                     "缺失或无法读取的图片跳过 " + imported.MissingImages + " 张。";
                 if (imported.FocusSkipped > 0) message += "\n今日重点已满，另有 " + imported.FocusSkipped + " 项仅导入事项。";
+                if (imported.DetachedSubtasks > 0) message += "\n有 " + imported.DetachedSubtasks + " 项无法关联父事项，将作为普通事项导入。";
                 if (imported.Added == 0) { Banner("没有可新增的记录。" + message); return; }
                 var preview = new Window {
                     Owner = this, Title = tasks ? "确认导入事项" : "确认导入工作总结", Width = 470,

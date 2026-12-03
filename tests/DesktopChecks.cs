@@ -194,6 +194,108 @@ namespace WorkDesk
             CheckTaskDetails(store);
             CheckContentTransfer(store);
             CheckTaskGroups(store);
+            CheckSubtasks(store);
+        }
+
+        private static void CheckSubtasks(StateStore store)
+        {
+            var parent = new WorkItem { Title = "准备季度复盘", GroupName = "团队协作", DueUtc = DateTime.UtcNow.AddMinutes(-10) };
+            var child = new WorkItem { Title = "收集项目进展", ParentId = parent.Id, GroupName = parent.GroupName, DueUtc = DateTime.UtcNow.AddMinutes(-20) };
+            var done = new WorkItem { Title = "整理关键指标", ParentId = parent.Id, GroupName = parent.GroupName, CompletedUtc = DateTime.UtcNow };
+            foreach (WorkspaceStyle layout in Enum.GetValues(typeof(WorkspaceStyle)))
+            {
+                var state = new WorkState { Appearance = new AppearanceSettings { Layout = layout, GroupTaskRows = layout == WorkspaceStyle.Lines } };
+                state.Tasks.AddRange(new[] { child, parent, done });
+                store.Save(state);
+                var window = new MainWindow(store, store.Load());
+                window.Show();
+                var rows = window.Element<StackPanel>("TaskRows");
+                var parentRow = Find<Border>(rows, "编辑事项：准备季度复盘");
+                var childRow = Find<Border>(rows, "编辑事项：收集项目进展");
+                var childCheck = Find<CheckBox>(childRow, "标记完成：收集项目进展");
+                var toggle = Find<Button>(parentRow, "折叠子事项：准备季度复盘");
+                Check(parentRow.TranslatePoint(new Point(), rows).Y < childRow.TranslatePoint(new Point(), rows).Y &&
+                    Descendants<TextBlock>(parentRow).Any(text => text.Text == "1/2 子事项") && childRow.ContextMenu == null,
+                    "Each layout places the child after its parent, displays progress, and offers no nesting action on the child.");
+                var parentTitle = Descendants<TextBlock>(parentRow).Single(text => text.Text == parent.Title);
+                var childTitle = Descendants<TextBlock>(childRow).Single(text => text.Text == child.Title);
+                Check(childTitle.TranslatePoint(new Point(), rows).X > parentTitle.TranslatePoint(new Point(), rows).X,
+                    "The child title has an indent in each layout.");
+                Click(toggle);
+                Check(childCheck.Visibility == Visibility.Visible && childRow.Visibility == Visibility.Collapsed,
+                    "Collapsing the branch hides its child row.");
+                var filters = window.Element<WrapPanel>("Filters").Children.Cast<Button>().ToArray();
+                Click(filters[(int)TaskFilter.Overdue]);
+                Check(Find<Border>(rows, "编辑事项：收集项目进展").Visibility == Visibility.Visible,
+                    "A collapsed branch cannot hide overdue children.");
+                Click(filters[(int)TaskFilter.Completed]);
+                var completedRow = Find<Border>(rows, "编辑事项：整理关键指标");
+                Check(Descendants<TextBlock>(completedRow).Any(text => text.Text == "所属父事项：准备季度复盘") &&
+                    !Descendants<Border>(rows).Any(row => AutomationProperties.GetName(row) == "编辑事项：准备季度复盘"),
+                    "A completed child displays its pending parent's name without adding that parent to completed results.");
+                window.Close();
+            }
+
+            var desk = new MainWindow(store, store.Load());
+            desk.Show();
+            var pendingRows = desk.Element<StackPanel>("TaskRows");
+            var parentCheck = Find<CheckBox>(pendingRows, "标记完成：准备季度复盘");
+            DismissSubtaskPrompt(desk, delegate { parentCheck.IsChecked = true; });
+            Check(parentCheck.IsChecked == false && !store.Load().FindTask(parent.Id).CompletedUtc.HasValue,
+                "The parent checkbox reverts and an incomplete parent is not saved.");
+            var rootRow = Find<Border>(pendingRows, "编辑事项：准备季度复盘");
+            WithEditor(rootRow, editor => {
+                Descendants<CheckBox>(editor).Single(box => Equals(box.Content, "记录为已完成")).IsChecked = true;
+                DismissSubtaskPrompt(editor, delegate { Click(Descendants<Button>(editor).Single(button => Equals(button.Content, "保存事项"))); });
+                Check(editor.IsVisible && !store.Load().FindTask(parent.Id).CompletedUtc.HasValue,
+                    "The task editor enforces the same completion rule.");
+            });
+            bool openedFromEditor = false;
+            rootRow = Find<Border>(pendingRows, "编辑事项：准备季度复盘");
+            WithEditor(rootRow, editor => {
+                editor.Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(delegate {
+                    var childEditor = Application.Current.Windows.OfType<TaskEditor>().SingleOrDefault(item => item.IsVisible);
+                    if (childEditor == null) return;
+                    openedFromEditor = childEditor.Title == "新建子事项";
+                    childEditor.Close();
+                }));
+                Click(Descendants<Button>(editor).Single(button => Equals(button.Content, "新建子事项")));
+            });
+            Check(openedFromEditor && store.Load().Tasks.Count == 3, "The edit window hands off to the child editor after saving, and cancel adds no row.");
+            rootRow = Find<Border>(pendingRows, "编辑事项：准备季度复盘");
+            var add = rootRow.ContextMenu.Items.OfType<MenuItem>().Single(item => Equals(item.Header, "新建子事项"));
+            WithEditor(Ui.Button("打开子事项", delegate { add.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)); }), editor => {
+                Check(editor.Title == "新建子事项" && Descendants<TextBlock>(editor).Any(text => text.Text == "所属父事项：准备季度复盘"),
+                    "The row action opens the child editor with the parent context.");
+                Find<TextBox>(editor, "事项标题").Text = "整理会议纪要";
+                Click(Descendants<Button>(editor).Single(button => Equals(button.Content, "保存事项")));
+            });
+            var created = store.Load().Tasks.Single(item => item.Title == "整理会议纪要");
+            Check(created.ParentId == parent.Id && created.GroupName == parent.GroupName,
+                "Saving a child persists its parent and inherited group.");
+            Find<CheckBox>(pendingRows, "标记完成：整理会议纪要").IsChecked = true;
+            Find<CheckBox>(pendingRows, "标记完成：收集项目进展").IsChecked = true;
+            Find<CheckBox>(pendingRows, "标记完成：准备季度复盘").IsChecked = true;
+            Check(store.Load().FindTask(parent.Id).CompletedUtc.HasValue, "The parent can complete after every child completes.");
+            Click((Button)desk.Element<WrapPanel>("Filters").Children[(int)TaskFilter.Completed]);
+            var completedChildCheck = Find<CheckBox>(pendingRows, "恢复待办：整理关键指标");
+            DismissSubtaskPrompt(desk, delegate { completedChildCheck.IsChecked = false; }, "请先将父事项恢复为待办");
+            Check(completedChildCheck.IsChecked == true && store.Load().FindTask(done.Id).CompletedUtc.HasValue,
+                "A child cannot be reopened under a completed parent.");
+            desk.Close();
+        }
+
+        private static void DismissSubtaskPrompt(Window owner, Action open, string expected = "还有 1 项子事项未完成")
+        {
+            string title = null;
+            owner.Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(delegate {
+                var prompt = Application.Current.Windows.OfType<DeskPrompt>().SingleOrDefault(window => window.Owner == owner);
+                if (prompt == null) return;
+                title = prompt.Title;
+                prompt.Close();
+            }));
+            open();
+            Check(title == expected, "The completion prompt explains the blocked state change.");
         }
 
         private static void CheckTaskGroups(StateStore store)

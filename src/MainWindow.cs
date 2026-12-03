@@ -180,6 +180,7 @@ namespace WorkDesk
             var rows = Element<StackPanel>("TaskRows");
             rows.Children.Clear();
             var items = state.FilterTasks(filter, now).ToArray();
+            var activeChildren = state.Tasks.Where(item => item.ParentId != null && !item.ArchivedUtc.HasValue).ToLookup(item => item.ParentId);
             var groups = GroupTaskRows ? items.ToLookup(item => item.GroupName ?? "", StringComparer.OrdinalIgnoreCase) : null;
             visibleTaskGroups = groups == null ? new string[0] :
                 state.TaskGroupNames().Concat(new[] { "" }).Where(groups.Contains).ToArray();
@@ -194,12 +195,13 @@ namespace WorkDesk
             }
             if (groups != null)
             {
-                foreach (string name in visibleTaskGroups) rows.Children.Add(TaskGroupSection(name, groups[name], now));
+                foreach (string name in visibleTaskGroups) rows.Children.Add(TaskGroupSection(name, groups[name], now, activeChildren));
             }
-            else foreach (var item in items) rows.Children.Add(TaskRow(item, now, null, true));
+            else AppendDashboardRows(rows, items, now, false, activeChildren);
         }
 
-        private Border TaskRow(WorkItem item, DateTimeOffset now, StackPanel actions = null, bool dashboard = false, bool insideGroup = false)
+        private Border TaskRow(WorkItem item, DateTimeOffset now, StackPanel actions = null, bool dashboard = false, bool insideGroup = false,
+            bool nested = false, Button subtaskToggle = null, string relationship = null, bool showBranches = false)
         {
             StatusTone tone = item.CompletedUtc.HasValue ? StatusTone.Completed :
                 item.IsOverdue(now.UtcDateTime) ? StatusTone.Overdue :
@@ -209,16 +211,34 @@ namespace WorkDesk
             var style = state.Appearance.Layout;
             bool outlineRow = dashboard && style == WorkspaceStyle.Lines;
             var table = dashboard ? TaskTableGrid() : null;
+            bool branchInTitle = showBranches && style == WorkspaceStyle.Compact;
+            DockPanel branch = null;
+            if (showBranches && !branchInTitle)
+            {
+                branch = new DockPanel();
+                branch.Children.Add(subtaskToggle == null ? (UIElement)new Border { Width = nested ? 48 : 24 } : subtaskToggle);
+                table.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(30) });
+            }
             if (!archived)
             {
                 var check = new CheckBox {
                     IsChecked = item.CompletedUtc.HasValue, Style = Ui.Style("TaskCompletion"),
-                    VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, table == null ? 6 : 0, 0)
+                    VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, table == null || branch != null ? 6 : 0, 0)
                 };
                 AutomationProperties.SetName(check, (item.CompletedUtc.HasValue ? "恢复待办：" : "标记完成：") + item.Title);
-                check.Checked += delegate { ToggleCompletion(item.Id, true); };
-                check.Unchecked += delegate { ToggleCompletion(item.Id, false); };
+                bool resetting = false;
+                RoutedEventHandler completionChanged = delegate {
+                    if (resetting) return;
+                    ToggleCompletion(item.Id, check.IsChecked == true, delegate {
+                        resetting = true;
+                        check.IsChecked = item.CompletedUtc.HasValue;
+                        resetting = false;
+                    });
+                };
+                check.Checked += completionChanged;
+                check.Unchecked += completionChanged;
                 if (table == null) row.Children.Add(check);
+                else if (branch != null) branch.Children.Add(check);
                 else AddTaskCell(table, check, 0);
             }
 
@@ -249,6 +269,14 @@ namespace WorkDesk
             title.FontWeight = FontWeights.SemiBold;
             if (outlineRow) title.SetResourceReference(TextBlock.FontSizeProperty, "LargeBodySize");
             details.Children.Add(title);
+            if (relationship != null)
+            {
+                var label = Ui.Text(relationship, "Hint");
+                label.TextWrapping = TextWrapping.NoWrap;
+                label.TextTrimming = TextTrimming.CharacterEllipsis;
+                label.ToolTip = relationship;
+                details.Children.Add(label);
+            }
             if (item.GroupName != null && !insideGroup)
             {
                 var group = Ui.Text(item.GroupName, "Hint");
@@ -329,8 +357,21 @@ namespace WorkDesk
             }
             else
             {
-                details.Margin = new Thickness(0, 0, 7, 0);
-                AddTaskCell(table, details, 1);
+                details.Margin = new Thickness(nested && branchInTitle ? 48 : 0, 0, 7, 0);
+                if (branch != null)
+                {
+                    branch.Children.Add(details);
+                    Grid.SetColumnSpan(branch, 2);
+                    AddTaskCell(table, branch, 0);
+                }
+                else if (subtaskToggle != null)
+                {
+                    var titleBranch = new DockPanel();
+                    titleBranch.Children.Add(subtaskToggle);
+                    titleBranch.Children.Add(details);
+                    AddTaskCell(table, titleBranch, 1);
+                }
+                else AddTaskCell(table, details, 1);
                 card.Child = table;
             }
             AutomationProperties.SetItemStatus(card, tone.Label);
@@ -340,6 +381,28 @@ namespace WorkDesk
                 card.Cursor = Cursors.Hand;
                 if (flat) card.Background = Brushes.Transparent;
                 AutomationProperties.SetName(card, "编辑事项：" + item.Title);
+                if (item.ParentId == null && !item.CompletedUtc.HasValue)
+                {
+                    var menu = new ContextMenu();
+                    var edit = new MenuItem { Header = "编辑事项" };
+                    var addChild = new MenuItem { Header = "新建子事项" };
+                    edit.Click += delegate { EditTask(item.Id); };
+                    addChild.Click += delegate { EditTask(null, item.Id); };
+                    menu.Items.Add(edit);
+                    menu.Items.Add(addChild);
+                    card.ContextMenu = menu;
+                    if (relationship != null && branch != null)
+                    {
+                        var more = Ui.Button("⋯", delegate { menu.Placement = PlacementMode.Bottom; menu.IsOpen = true; }, "Quiet");
+                        more.Padding = new Thickness(3, 0, 3, 0);
+                        more.HorizontalAlignment = HorizontalAlignment.Right;
+                        more.VerticalAlignment = VerticalAlignment.Center;
+                        AutomationProperties.SetName(more, "事项操作：" + item.Title);
+                        more.ToolTip = "事项操作";
+                        menu.PlacementTarget = more;
+                        AddTaskCell(table, more, 4);
+                    }
+                }
                 card.MouseLeftButtonUp += delegate(object sender, MouseButtonEventArgs e) {
                     var source = e.OriginalSource as DependencyObject;
                     while (source != null && source != card)
@@ -371,12 +434,14 @@ namespace WorkDesk
             return "截止 " + deadline;
         }
 
-        private void ToggleCompletion(string id, bool completed)
+        private void ToggleCompletion(string id, bool completed, Action reset)
         {
             var next = state.Copy();
             var item = next.Tasks.Find(t => t.Id == id);
-            if (item == null) return;
-            item.SetCompletion(completed ? (DateTime?)DateTime.UtcNow : null);
+            if (item == null) { reset(); return; }
+            DateTime? finished = completed ? (DateTime?)DateTime.UtcNow : null;
+            if (!CheckTaskCompletion(this, item, finished, reset)) return;
+            item.SetCompletion(finished);
             if (Commit(next)) Banner(completed ? "已记录完成时间。" : "已恢复为待办。");
             RefreshTaskViews();
         }
@@ -391,34 +456,61 @@ namespace WorkDesk
             Banner("事项已恢复到工作台。");
         }
 
-        private void EditTask(string id)
+        private void EditTask(string id, string parentId = null)
         {
             if (taskEditor != null) return;
             var item = id == null ? null : state.Tasks.Find(t => t.Id == id);
             if (id != null && item == null) return;
+            var parent = FindParentForDisplay(parentId ?? (item == null ? null : item.ParentId));
+            if (parentId != null && (parent == null || parent.ParentId != null || parent.ArchivedUtc.HasValue || parent.CompletedUtc.HasValue)) return;
             var now = DateTime.Now;
             var initialDeadline = item == null ? state.NextTaskDeadline(now) : now.AddHours(1);
-            var editor = new TaskEditor(this, item, initialDeadline, (result, focus) => PersistTask(id, result, focus));
+            var editor = new TaskEditor(this, item, initialDeadline, (result, focus) => PersistTask(id, result, focus), parent);
             taskEditor = editor;
             try { editor.ShowDialog(); }
             finally { taskEditor = null; }
+            if (editor.CreateSubtask) EditTask(null, id);
         }
 
         private bool PersistTask(string id, WorkItem result, bool todayFocus)
         {
             var next = state.Copy();
-            if (result == null) next.Tasks.RemoveAll(t => t.Id == id);
-            else if (id == null) next.Tasks.Add(result);
-            else
+            try
             {
-                var current = next.Tasks.Find(t => t.Id == id);
-                current.Title = result.Title;
-                current.Notes = result.Notes;
-                current.Images = result.Images;
-                current.GroupName = result.GroupName;
-                current.SetSchedule(result.DueUtc, result.LeadMinutes);
-                current.SetCompletion(result.CompletedUtc);
-                current.Quadrant = result.Quadrant;
+                if (result == null)
+                {
+                    if (next.Tasks.RemoveAll(t => t.Id == id) == 0) return false;
+                    next.UpdateTaskChildren(id, child => child.ParentId = null);
+                }
+                else if (id == null)
+                {
+                    if (result.ParentId != null)
+                    {
+                        var parent = next.Tasks.Find(task => task.Id == result.ParentId);
+                        if (parent == null || parent.ParentId != null || parent.CompletedUtc.HasValue || parent.ArchivedUtc.HasValue) return false;
+                        result.GroupName = parent.GroupName;
+                    }
+                    next.Tasks.Add(result);
+                }
+                else
+                {
+                    var current = next.Tasks.Find(t => t.Id == id);
+                    if (current == null) return false;
+                    if (current.ParentId == null && current.GroupName != result.GroupName)
+                        next.UpdateTaskChildren(id, child => child.GroupName = result.GroupName);
+                    current.Title = result.Title;
+                    current.Notes = result.Notes;
+                    current.Images = result.Images;
+                    if (current.ParentId == null) current.GroupName = result.GroupName;
+                    current.SetSchedule(result.DueUtc, result.LeadMinutes);
+                    current.SetCompletion(result.CompletedUtc);
+                    current.Quadrant = result.Quadrant;
+                }
+            }
+            catch (Exception ex)
+            {
+                new DeskPrompt(taskEditor ?? (Window)this, "无法更新子事项", "请检查归档数据是否可以读取。", ex.Message).ShowDialog();
+                return false;
             }
             var day = DateTime.Today;
             var focusIds = next.FocusItems(day).Select(item => item.Id).ToList();
@@ -432,8 +524,16 @@ namespace WorkDesk
             next.SetFocus(day, focusIds);
             if (!Commit(next, true)) return false;
             if (result != null) collapsedTaskGroups.Remove(result.GroupName ?? "");
+            if (result == null) collapsedSubtasks.Remove(id);
+            if (id == null && result != null && result.ParentId != null && page == DeskPage.Desk)
+            {
+                collapsedSubtasks.Remove(result.ParentId);
+                filter = result.CompletedUtc.HasValue ? TaskFilter.Completed : TaskFilter.Pending;
+                subtaskToReveal = result.Id;
+            }
             Banner(result == null ? "已删除事项。" : "事项已保存。");
             RefreshTaskViews();
+            subtaskToReveal = null;
             return true;
         }
     }
