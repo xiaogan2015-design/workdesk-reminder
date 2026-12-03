@@ -214,18 +214,24 @@ namespace WorkDesk
                 var childRow = Find<Border>(rows, "编辑事项：收集项目进展");
                 var childCheck = Find<CheckBox>(childRow, "标记完成：收集项目进展");
                 var toggle = Find<Button>(parentRow, "折叠子事项：准备季度复盘");
+                string expectedMetadata = layout == WorkspaceStyle.Lines ? "1/2 子事项" : "1/2 子事项 · 团队协作";
                 Check(parentRow.TranslatePoint(new Point(), rows).Y < childRow.TranslatePoint(new Point(), rows).Y &&
-                    Descendants<TextBlock>(parentRow).Any(text => text.Text == "1/2 子事项") &&
+                    Descendants<TextBlock>(parentRow).Any(text => text.Text == expectedMetadata && text.TextWrapping == TextWrapping.NoWrap) &&
                     !Descendants<Button>(childRow).Any(button => AutomationProperties.GetName(button).StartsWith("新建子事项：")),
                     "Each layout places the child after its parent, displays progress, and offers no nesting action on the child.");
                 var parentTitle = Descendants<TextBlock>(parentRow).Single(text => text.Text == parent.Title);
                 var childTitle = Descendants<TextBlock>(childRow).Single(text => text.Text == child.Title);
                 Check(childTitle.TranslatePoint(new Point(), rows).X > parentTitle.TranslatePoint(new Point(), rows).X,
                     "The child title has an indent in each layout.");
+                var addButton = Find<Button>(parentRow, "新建子事项：准备季度复盘");
+                var removeButton = Find<Button>(childRow, "删除事项：收集项目进展");
                 Check(toggle.TranslatePoint(new Point(), rows).X < Find<CheckBox>(parentRow, "标记完成：准备季度复盘").TranslatePoint(new Point(), rows).X &&
-                    ((TextBlock)Find<Button>(parentRow, "新建子事项：准备季度复盘").Content).Text == "＋" &&
-                    ((TextBlock)Find<Button>(childRow, "删除事项：收集项目进展").Content).Text == "×",
-                    "Every layout places the toggle first and exposes the row actions directly.");
+                    new[] { toggle, addButton, removeButton }.All(button => {
+                        var icon = Descendants<System.Windows.Shapes.Path>(button).Single();
+                        var bounds = icon.RenderedGeometry.Bounds;
+                        double center = icon.TranslatePoint(new Point(0, bounds.Top + bounds.Height / 2), button).Y;
+                        return Math.Abs(center - button.ActualHeight / 2) <= 1;
+                    }), "Every layout places the toggle first and centers the geometry of each icon vertically.");
                 Click(toggle);
                 Check(childCheck.Visibility == Visibility.Visible && childRow.Visibility == Visibility.Collapsed,
                     "Collapsing the branch hides its child row.");
@@ -238,7 +244,7 @@ namespace WorkDesk
                     "The current date filter has an independent, working collapse button.");
                 Click(filters[(int)TaskFilter.Completed]);
                 var completedRow = Find<Border>(rows, "编辑事项：整理关键指标");
-                Check(Descendants<TextBlock>(completedRow).Any(text => text.Text == "所属父事项：准备季度复盘") &&
+                Check(Descendants<TextBlock>(completedRow).Any(text => text.Text.StartsWith("所属父事项：准备季度复盘")) &&
                     !Descendants<Border>(rows).Any(row => AutomationProperties.GetName(row) == "编辑事项：准备季度复盘"),
                     "A completed child displays its pending parent's name without adding that parent to completed results.");
                 window.Close();

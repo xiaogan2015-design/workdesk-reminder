@@ -267,22 +267,16 @@ namespace WorkDesk
             title.FontWeight = FontWeights.SemiBold;
             if (outlineRow) title.SetResourceReference(TextBlock.FontSizeProperty, "LargeBodySize");
             details.Children.Add(title);
-            if (relationship != null)
+            string groupName = insideGroup ? null : item.GroupName;
+            if (relationship != null || groupName != null)
             {
-                var label = Ui.Text(relationship, "Hint");
+                string text = relationship == null ? groupName : groupName == null ? relationship : relationship + " · " + groupName;
+                var label = Ui.Text(text, "Hint");
                 label.TextWrapping = TextWrapping.NoWrap;
                 label.TextTrimming = TextTrimming.CharacterEllipsis;
-                label.ToolTip = relationship;
+                label.ToolTip = groupName == null ? text : relationship == null ? "分组：" + groupName : relationship + " · 分组：" + groupName;
+                if (relationship == null) label.SetResourceReference(TextBlock.ForegroundProperty, "AccentInk");
                 details.Children.Add(label);
-            }
-            if (item.GroupName != null && !insideGroup)
-            {
-                var group = Ui.Text(item.GroupName, "Hint");
-                group.SetResourceReference(TextBlock.ForegroundProperty, "AccentInk");
-                group.TextWrapping = TextWrapping.NoWrap;
-                group.TextTrimming = TextTrimming.CharacterEllipsis;
-                group.ToolTip = "分组：" + item.GroupName;
-                details.Children.Add(group);
             }
             var metadata = new WrapPanel { Margin = new Thickness(0, 4, 0, 0) };
             var status = new TextBlock { Text = tone.Label, Foreground = tone.Text, FontWeight = FontWeights.SemiBold };
@@ -372,18 +366,18 @@ namespace WorkDesk
                 card.Cursor = Cursors.Hand;
                 if (flat) card.Background = Brushes.Transparent;
                 AutomationProperties.SetName(card, "编辑事项：" + item.Title);
-                var rowActions = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+                var rowActions = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
                 if (item.ParentId == null && !item.CompletedUtc.HasValue)
                 {
                     RoutedEventHandler addChild = delegate { EditTask(null, item.Id); };
-                    rowActions.Children.Add(TaskRowButton("＋", "新建子事项：" + item.Title, addChild));
+                    rowActions.Children.Add(TaskRowButton("M 3,8 H 13 M 8,3 V 13", "新建子事项：" + item.Title, addChild));
                     var edit = new MenuItem { Header = "编辑事项" };
                     edit.Click += delegate { EditTask(item.Id); };
                     var add = new MenuItem { Header = "新建子事项" };
                     add.Click += addChild;
                     card.ContextMenu = new ContextMenu { Items = { edit, add } };
                 }
-                var delete = TaskRowButton("×", "删除事项：" + item.Title, delegate {
+                var delete = TaskRowButton("M 4,4 L 12,12 M 12,4 L 4,12", "删除事项：" + item.Title, delegate {
                     if (ConfirmTaskDeletion(this, item)) PersistTask(item.Id, null, false);
                 });
                 delete.Foreground = Ui.Color("#A12F49");

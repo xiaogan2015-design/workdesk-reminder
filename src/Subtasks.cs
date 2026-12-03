@@ -4,6 +4,9 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Data;
+using System.Windows.Media;
+using System.Windows.Shapes;
 using System.Windows.Threading;
 
 namespace WorkDesk
@@ -64,11 +67,14 @@ namespace WorkDesk
 
         private Button CreateSubtaskToggle(WorkItem parent, Border[] rows)
         {
-            var button = TaskRowButton("▾", "", null);
+            var button = TaskRowButton("M 4,6 L 8,10 L 12,6", "", null);
+            var icon = (Path)((Grid)button.Content).Children[0];
+            var down = icon.Data;
+            var right = Geometry.Parse("M 6,4 L 10,8 L 6,12");
             var key = Tuple.Create(filter, parent.Id);
             Action update = delegate {
                 bool expanded = !collapsedSubtasks.Contains(key);
-                ((TextBlock)button.Content).Text = expanded ? "▾" : "▸";
+                icon.Data = expanded ? down : right;
                 var label = (expanded ? "折叠子事项：" : "展开子事项：") + parent.Title;
                 AutomationProperties.SetName(button, label);
                 button.ToolTip = label;
@@ -82,12 +88,16 @@ namespace WorkDesk
             return button;
         }
 
-        private static Button TaskRowButton(string glyph, string label, RoutedEventHandler click)
+        private static Button TaskRowButton(string geometry, string label, RoutedEventHandler click)
         {
-            var icon = new TextBlock { Text = glyph, FontSize = 21, FontWeight = FontWeights.SemiBold };
-            var button = new Button { Content = icon, Style = Ui.Style("Quiet"), Padding = new Thickness(0),
+            var icon = new Path { Data = Geometry.Parse(geometry), StrokeThickness = 2,
+                StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round };
+            var box = new Grid { Width = 16, Height = 16, IsHitTestVisible = false };
+            box.Children.Add(icon);
+            var button = new Button { Content = box, Style = Ui.Style("Quiet"), Padding = new Thickness(0),
                 MinWidth = 0, MinHeight = 0, Width = 28, Height = 28,
                 Margin = new Thickness(0, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center, ToolTip = label };
+            icon.SetBinding(Shape.StrokeProperty, new Binding("Foreground") { Source = button });
             AutomationProperties.SetName(button, label);
             if (click != null) button.Click += click;
             return button;
