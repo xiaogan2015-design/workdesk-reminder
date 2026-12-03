@@ -5,6 +5,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 
@@ -271,12 +272,24 @@ namespace WorkDesk
             if (relationship != null || groupName != null)
             {
                 string text = relationship == null ? groupName : groupName == null ? relationship : relationship + " · " + groupName;
-                var label = Ui.Text(text, "Hint");
-                label.TextWrapping = TextWrapping.NoWrap;
-                label.TextTrimming = TextTrimming.CharacterEllipsis;
-                label.ToolTip = groupName == null ? text : relationship == null ? "分组：" + groupName : relationship + " · 分组：" + groupName;
-                if (relationship == null) label.SetResourceReference(TextBlock.ForegroundProperty, "AccentInk");
-                details.Children.Add(label);
+                string hint = groupName == null ? text : relationship == null ? "分组：" + groupName : relationship + " · 分组：" + groupName;
+                if (dashboard)
+                {
+                    var inline = new Run("  ·  " + text) { FontWeight = FontWeights.Normal };
+                    inline.SetResourceReference(TextElement.FontSizeProperty, "SmallSize");
+                    inline.SetResourceReference(TextElement.ForegroundProperty, relationship == null ? "AccentInk" : "Muted");
+                    title.Inlines.Add(inline);
+                    title.ToolTip = item.Title + " · " + hint;
+                }
+                else
+                {
+                    var label = Ui.Text(text, "Hint");
+                    label.TextWrapping = TextWrapping.NoWrap;
+                    label.TextTrimming = TextTrimming.CharacterEllipsis;
+                    label.ToolTip = hint;
+                    label.SetResourceReference(TextBlock.ForegroundProperty, "AccentInk");
+                    details.Children.Add(label);
+                }
             }
             var metadata = new WrapPanel { Margin = new Thickness(0, 4, 0, 0) };
             var status = new TextBlock { Text = tone.Label, Foreground = tone.Text, FontWeight = FontWeights.SemiBold };

@@ -261,8 +261,7 @@ namespace WorkDesk
             double width = ActualWidth > 0 ? ActualWidth : Width;
             var appearance = state.Appearance;
             bool stacked = appearance.Layout == WorkspaceStyle.Lines ? width < 980 + (appearance.InterfaceSize - 14) * 16 :
-                width < 930 && (appearance.Layout == WorkspaceStyle.Compact ||
-                appearance.Layout != WorkspaceStyle.TopNav && appearance.InterfaceSize >= 18);
+                width < 930 && appearance.Layout != WorkspaceStyle.TopNav;
             if ((Grid.GetRow(right) == 1) == stacked) return;
             var columns = Element<Grid>("WorkspaceColumns").ColumnDefinitions;
             columns[1].Width = new GridLength(stacked ? 0 : 14);
@@ -344,7 +343,7 @@ namespace WorkDesk
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 68 });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength((lines ? 72 : 54) + size * 2) });
             grid.ColumnDefinitions.Add(new ColumnDefinition {
-                Width = new GridLength(lines ? 0.9 : 1.25, GridUnitType.Star),
+                Width = new GridLength(0.7, GridUnitType.Star),
                 MaxWidth = 175 + size * 3
             });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(64) });

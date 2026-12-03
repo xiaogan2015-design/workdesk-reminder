@@ -215,12 +215,14 @@ namespace WorkDesk
                 var childCheck = Find<CheckBox>(childRow, "标记完成：收集项目进展");
                 var toggle = Find<Button>(parentRow, "折叠子事项：准备季度复盘");
                 string expectedMetadata = layout == WorkspaceStyle.Lines ? "1/2 子事项" : "1/2 子事项 · 团队协作";
+                var parentTitle = Descendants<TextBlock>(parentRow).Single(text => text.FontWeight == FontWeights.SemiBold &&
+                    text.Inlines.OfType<Run>().Any(run => run.Text == parent.Title));
                 Check(parentRow.TranslatePoint(new Point(), rows).Y < childRow.TranslatePoint(new Point(), rows).Y &&
-                    Descendants<TextBlock>(parentRow).Any(text => text.Text == expectedMetadata && text.TextWrapping == TextWrapping.NoWrap) &&
+                    parentTitle.Inlines.OfType<Run>().Any(run => run.Text == "  ·  " + expectedMetadata) &&
+                    parentTitle.TextWrapping == TextWrapping.NoWrap &&
                     !Descendants<Button>(childRow).Any(button => AutomationProperties.GetName(button).StartsWith("新建子事项：")),
-                    "Each layout places the child after its parent, displays progress, and offers no nesting action on the child.");
-                var parentTitle = Descendants<TextBlock>(parentRow).Single(text => text.Text == parent.Title);
-                var childTitle = Descendants<TextBlock>(childRow).Single(text => text.Text == child.Title);
+                    "Each layout displays progress alongside the parent title and offers no nesting action on its child.");
+                var childTitle = Descendants<TextBlock>(childRow).Single(text => text.Inlines.OfType<Run>().Any(run => run.Text == child.Title));
                 Check(childTitle.TranslatePoint(new Point(), rows).X > parentTitle.TranslatePoint(new Point(), rows).X,
                     "The child title has an indent in each layout.");
                 var addButton = Find<Button>(parentRow, "新建子事项：准备季度复盘");
@@ -244,9 +246,16 @@ namespace WorkDesk
                     "The current date filter has an independent, working collapse button.");
                 Click(filters[(int)TaskFilter.Completed]);
                 var completedRow = Find<Border>(rows, "编辑事项：整理关键指标");
-                Check(Descendants<TextBlock>(completedRow).Any(text => text.Text.StartsWith("所属父事项：准备季度复盘")) &&
+                Check(Descendants<TextBlock>(completedRow).Any(text => text.Inlines.OfType<Run>().Any(run => run.Text.Contains("所属父事项：准备季度复盘"))) &&
                     !Descendants<Border>(rows).Any(row => AutomationProperties.GetName(row) == "编辑事项：准备季度复盘"),
                     "A completed child displays its pending parent's name without adding that parent to completed results.");
+                if (layout == WorkspaceStyle.Cards || layout == WorkspaceStyle.Original)
+                {
+                    window.Width = window.MinWidth;
+                    window.UpdateLayout();
+                    Check(Grid.GetRow(window.Element<StackPanel>("RightColumn")) == 1,
+                        "At minimum width the side cards move below to make room for the inline task labels.");
+                }
                 window.Close();
             }
 
@@ -366,7 +375,8 @@ namespace WorkDesk
             Click(window.Element<WrapPanel>("Filters").Children.OfType<Button>().First());
             Click(window.Element<Button>("FlatTasks"));
             Check(store.Load().Appearance.GroupTaskRows == false && rows.Children.Count == 4 &&
-                Descendants<TextBlock>(rows).Any(text => text.Text == "项目交付"), "Flat view shows group labels and saves the view preference.");
+                Descendants<TextBlock>(rows).Any(text => text.Inlines.OfType<Run>().Any(run => run.Text == "  ·  项目交付")),
+                "Flat view shows group labels inline and saves the view preference.");
             Click(window.Element<Button>("GroupedTasks"));
 
             WithEditor(window.Element<Button>("NewTask"), editor => {
