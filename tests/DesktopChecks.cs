@@ -1868,6 +1868,9 @@ namespace WorkDesk
         {
             var state = new WorkState();
             for (int i = 1; i <= 5; i++) state.Tasks.Add(new WorkItem { Title = "重点 " + i });
+            state.Tasks[0].GroupName = "示例组";
+            state.Tasks.Add(new WorkItem { Title = "已完成子事项", ParentId = state.Tasks[0].Id,
+                GroupName = "示例组", CompletedUtc = DateTime.UtcNow });
             store.Save(state);
             var window = new MainWindow(store, store.Load());
             window.Show();
@@ -1889,6 +1892,19 @@ namespace WorkDesk
                 Descendants<TextBlock>(page).Any(label => label.Text == "今日重点 · 4/4") &&
                 !Descendants<Button>(page).First(button => button.Content as string == "加入今日重点").IsEnabled,
                 "The planner uses the configured limit and blocks the next selection.");
+            window.UpdateLayout();
+            var focusCheck = Find<CheckBox>(((StackPanel)page.Content).Children[0], "标记完成：重点 1");
+            var focusGrid = (Grid)focusCheck.Parent;
+            var focusDetails = focusGrid.Children.OfType<StackPanel>().Single(child => Grid.GetColumn(child) == 1);
+            var focusTitle = (TextBlock)focusDetails.Children[0];
+            var focusBadge = focusGrid.Children.OfType<Border>().Single(child => Grid.GetColumn(child) == 2);
+            var focusTime = focusGrid.Children.OfType<TextBlock>().Single(child => Grid.GetColumn(child) == 3);
+            Check(focusTitle.Inlines.OfType<Run>().Any(run => run.Text.Contains("1/1 子事项") && run.Text.Contains("示例组")) &&
+                Math.Abs(focusTitle.TranslatePoint(new Point(0, focusTitle.ActualHeight / 2), focusGrid).Y -
+                    focusBadge.TranslatePoint(new Point(0, focusBadge.ActualHeight / 2), focusGrid).Y) < 8 &&
+                Math.Abs(focusTime.TranslatePoint(new Point(0, focusTime.ActualHeight / 2), focusGrid).Y -
+                    focusBadge.TranslatePoint(new Point(0, focusBadge.ActualHeight / 2), focusGrid).Y) < 8,
+                "A focus task puts its title, subtask progress, group, status and time on one row.");
             WithEditor(window.Element<Button>("NewTask"), editor => {
                 Check(!Find<CheckBox>(editor, "设为今日重点").IsEnabled,
                     "The task editor uses the configured focus limit.");

@@ -202,7 +202,7 @@ namespace WorkDesk
         }
 
         private Border TaskRow(WorkItem item, DateTimeOffset now, StackPanel actions = null, bool dashboard = false, bool insideGroup = false,
-            bool nested = false, Button subtaskToggle = null, string relationship = null, bool showBranches = false)
+            bool nested = false, Button subtaskToggle = null, string relationship = null, bool showBranches = false, bool singleLine = false)
         {
             StatusTone tone = item.CompletedUtc.HasValue ? StatusTone.Completed :
                 item.IsOverdue(now.UtcDateTime) ? StatusTone.Overdue :
@@ -211,7 +211,8 @@ namespace WorkDesk
             bool archived = item.ArchivedUtc.HasValue;
             var style = state.Appearance.Layout;
             bool outlineRow = dashboard && style == WorkspaceStyle.Lines;
-            var table = dashboard ? TaskTableGrid() : null;
+            var table = dashboard || singleLine ? TaskTableGrid() : null;
+            if (singleLine) table.ColumnDefinitions[4].Width = GridLength.Auto;
             DockPanel branch = null;
             if (showBranches)
             {
@@ -253,10 +254,26 @@ namespace WorkDesk
                     actions.Children.Add(action);
                     trailing = actions;
                 }
-                DockPanel.SetDock(trailing, Dock.Right);
-                row.Children.Add(trailing);
+                if (table == null)
+                {
+                    DockPanel.SetDock(trailing, Dock.Right);
+                    row.Children.Add(trailing);
+                }
+                else AddTaskCell(table, trailing, 4);
             }
 
+            if (singleLine && relationship == null)
+            {
+                var children = state.Tasks.Where(child => child.ParentId == item.Id && !child.ArchivedUtc.HasValue).ToArray();
+                if (children.Length != 0)
+                    relationship = children.Count(child => child.CompletedUtc.HasValue).ToString(Chinese) + "/" +
+                        children.Length.ToString(Chinese) + " 子事项";
+                else if (item.ParentId != null)
+                {
+                    var parent = FindParentForDisplay(item.ParentId);
+                    if (parent != null) relationship = "所属父事项：" + parent.Title;
+                }
+            }
             var details = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
             var title = Ui.Text(item.Title);
             title.TextWrapping = dashboard || actions != null ? TextWrapping.NoWrap : TextWrapping.Wrap;
@@ -273,7 +290,7 @@ namespace WorkDesk
             {
                 string text = relationship == null ? groupName : groupName == null ? relationship : relationship + " · " + groupName;
                 string hint = groupName == null ? text : relationship == null ? "分组：" + groupName : relationship + " · 分组：" + groupName;
-                if (dashboard)
+                if (dashboard || singleLine)
                 {
                     var inline = new Run("  ·  " + text) { FontWeight = FontWeights.Normal };
                     inline.SetResourceReference(TextElement.FontSizeProperty, "SmallSize");

@@ -105,7 +105,7 @@ namespace WorkDesk
                 if (i > 0) actions.Children.Add(FocusAction("上移", item, -1));
                 if (i + 1 < selected.Length) actions.Children.Add(FocusAction("下移", item, 1));
                 actions.Children.Add(FocusAction("移出重点", item, 0));
-                panel.Children.Add(TaskRow(item, now, actions));
+                panel.Children.Add(TaskRow(item, now, actions, singleLine: true));
             }
             return WorkspacePanel(panel);
         }
