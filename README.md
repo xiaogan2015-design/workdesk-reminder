@@ -4,9 +4,9 @@
 
 ## 下载与版本
 
-[下载 v2.0.0 与查看历史版本](https://github.com/xiaogan2015-design/workdesk-reminder/releases) · [查看版本记录](https://github.com/xiaogan2015-design/workdesk-reminder/blob/main/CHANGELOG.md)
+[查看 GitHub Releases](https://github.com/xiaogan2015-design/workdesk-reminder/releases) · [查看版本记录](https://github.com/xiaogan2015-design/workdesk-reminder/blob/main/CHANGELOG.md)
 
-当前版本为 **v2.0.0**，本页截图使用正式版本和隔离样例数据拍摄。[仓库中的单文件 EXE](https://github.com/xiaogan2015-design/workdesk-reminder/blob/main/release/WorkDesk-v2.0.0.exe) 为 344,576 字节，SHA-256：`769245f1f4477426dd7804e98cc65f1e7bbddc415f0791eeff9c2d63a0581234`。
+当前版本为 **v2.0.1**，本页截图使用正式版本和隔离样例数据拍摄。[下载仓库中的单文件 EXE](https://github.com/xiaogan2015-design/workdesk-reminder/blob/main/release/WorkDesk-v2.0.1.exe)（346,624 字节），SHA-256：`a531f0a214465f4db42f0361636ff45581157ff991adfbc65c2b336d1ddc054e`。
 
 支持安装了 .NET Framework 4.8 或 4.8.1 的 Windows 10／11。更新前，建议先导出完整备份，并从托盘退出旧版，再运行新版 EXE。
 
@@ -14,7 +14,7 @@
 
 事项可记录图文详情、截止时间和提前提醒。在工作台可以搜索、筛选、分组、复制或导出清单，也能查看今日到期、已逾期和今日完成的事项。标题、子事项进度和分组标签在同一行；右侧显示状态和时间。点击事项行可编辑，点击「×」会先要求确认删除。
 
-![v2.0.0 工作台：父子事项展开、折叠及同一行的进度和分组标签](docs/images/readme-workbench.png)
+![v2.0.1 工作台：父子事项展开、折叠及同一行的进度和分组标签](docs/images/readme-workbench.png)
 
 **创建和折叠。** 点击普通待办事项右侧「＋」创建子事项；子事项只缩进一层，不会再出现「＋」。有子事项的父项最左侧可展开或折叠。子事项继承父项分组，也可以分别设置截止时间和提醒。
 
@@ -32,9 +32,11 @@
 
 ## 工作规划与总结
 
-「工作规划」可选最多三项今日重点，并用四象限安排事项。新建或编辑事项时也能直接设置今日重点和象限。
+「工作规划」可选今日重点，并用四象限安排事项。今日重点默认最多 3 项，可在设置中改为 1–20 项；调低上限前须先移出多余的已选事项。重点事项的标题、子事项进度、分组、状态和时间在同一行显示。新建或编辑事项时也能直接设置今日重点和象限。
 
-![工作规划：今日重点与四象限](docs/images/readme-planning.png)
+![工作规划：今日重点单行显示与四象限](docs/images/readme-planning.png)
+
+![设置：今日重点最多数量，默认 3 项](docs/images/readme-focus-settings.png)
 
 「工作总结」支持日报、周报、月报和固定天数的自定义周期，至少保留一种。日报空白时可自动填入当天完成的事项，也可点「填入今日完成」手动填入；同日完成的父项和子项会放在一起，子项缩进显示。正文可编辑文字格式、任务清单和图片，也能切换到 Markdown 编辑状态；已保存的总结可从日历和历史列表查看。
 
@@ -84,6 +86,6 @@
 .\test.ps1
 ```
 
-构建产物是 `dist/WorkDesk.exe`。需要了解原始方案，可查看 CodeHub 上的[需求](https://github.com/xiaogan2015-design/workdesk-reminder/blob/main/docs/requirements.md)和[架构设计](https://github.com/xiaogan2015-design/workdesk-reminder/blob/main/docs/design.md)。
+构建产物是 `dist/WorkDesk.exe`。需要了解原始方案，可查看仓库中的[需求](https://github.com/xiaogan2015-design/workdesk-reminder/blob/main/docs/requirements.md)和[架构设计](https://github.com/xiaogan2015-design/workdesk-reminder/blob/main/docs/design.md)。
 
-本页截图由 v2.0.0 配合隔离样例数据拍摄，不含用户实际事项。
+本页截图由 v2.0.1 配合隔离样例数据拍摄，不含用户实际事项。
