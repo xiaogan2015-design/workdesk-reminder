@@ -605,6 +605,7 @@ namespace WorkDesk
                         if (parent == null || parent.ParentId != null || parent.CompletedUtc.HasValue || parent.ArchivedUtc.HasValue) return false;
                         result.GroupName = parent.GroupName;
                     }
+                    result.CreatedUtc = DateTime.UtcNow;
                     next.Tasks.Add(result);
                 }
                 else

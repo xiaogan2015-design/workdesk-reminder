@@ -21,6 +21,7 @@ namespace WorkDesk
         [DataMember] public string Title;
         [DataMember] public string Notes;
         [DataMember(EmitDefaultValue = false)] public List<SummaryImage> Images;
+        [DataMember(EmitDefaultValue = false)] public DateTime? CreatedUtc;
         [DataMember] public DateTime? DueUtc;
         [DataMember] public int LeadMinutes = 30;
         [DataMember] public DateTime? CompletedUtc;

@@ -387,7 +387,7 @@ internal static class StateChecks
         var task = new WorkItem {
             Title = "事项 [完整] \\ 标题", Notes = "第一行 [原文]\n  保留缩进\n" + image.Marker,
             Images = new System.Collections.Generic.List<SummaryImage> { image },
-            DueUtc = now.UtcDateTime.AddMinutes(30), LeadMinutes = 45, ReminderShown = true,
+            CreatedUtc = now.UtcDateTime.Date.AddDays(-2).AddHours(10), DueUtc = now.UtcDateTime.AddMinutes(30), LeadMinutes = 45, ReminderShown = true,
             AutoArchivePaused = true, Quadrant = TaskQuadrant.Schedule, GroupName = "交付 [A] \\ 团队"
         };
         var completed = new WorkItem { Title = "已完成", CompletedUtc = now.UtcDateTime.AddTicks(-1234) };
@@ -398,6 +398,9 @@ internal static class StateChecks
         source.SetSummary(now.Date, false, "日报正文\n" + image.Marker, now.UtcDateTime, task.Images);
         source.SetSummary(now.Date, true, "周报正文\n" + image.Marker, now.UtcDateTime, task.Images);
         string plan = MarkdownExport.Plan(source, now);
+        string filteredPlan = MarkdownExport.Plan(source, now, new System.Collections.Generic.HashSet<string> { archived.Id });
+        Check(filteredPlan.Contains(archived.Id) && !filteredPlan.Contains(task.Id) && !filteredPlan.Contains(completed.Id),
+            "A selected subset exports matching archived tasks and omits other tasks.");
         foreach (string mode in new[] { "embedded.md", "separate.md", "packed.zip" })
         {
             string file = Path.Combine(folder, mode);
@@ -407,7 +410,7 @@ internal static class StateChecks
             var actual = merged.Tasks.Single(item => item.Id == task.Id);
             Check(imported.Added == 3 && imported.MissingImages == 0 && actual.Title == task.Title &&
                 actual.Notes.Replace(actual.Images.Single().Marker, image.Marker) == task.Notes &&
-                actual.DueUtc == task.DueUtc && actual.LeadMinutes == 45 && actual.ReminderShown && actual.AutoArchivePaused &&
+                actual.CreatedUtc == task.CreatedUtc && actual.DueUtc == task.DueUtc && actual.LeadMinutes == 45 && actual.ReminderShown && actual.AutoArchivePaused &&
                 actual.Quadrant == task.Quadrant && RgbAndAlpha(actual.Images.Single()).SequenceEqual(RgbAndAlpha(image)),
                 "All list export modes import exact task metadata, escaped text and image pixels.");
             Check(merged.Tasks.Single(item => item.Id == completed.Id).CompletedUtc == completed.CompletedUtc &&
@@ -422,8 +425,10 @@ internal static class StateChecks
                 store.Load().ArchivedTasks().Single().Id == archived.Id,
                 "Imported task images and archive status survive saving and reopening.");
             var reopened = store.Load();
-            Check(reopened.ArchivedTasks().Single().GroupName == archived.GroupName && reopened.TaskGroupNames().Contains(archived.GroupName),
-                "A group with only archived tasks remains available for new tasks.");
+            Check(reopened.Tasks.Single(item => item.Id == task.Id).CreatedUtc == task.CreatedUtc &&
+                !reopened.ArchivedTasks().Single().CreatedUtc.HasValue &&
+                reopened.ArchivedTasks().Single().GroupName == archived.GroupName && reopened.TaskGroupNames().Contains(archived.GroupName),
+                "Saved tasks preserve known and unknown creation dates and archived group names.");
             var duplicate = ContentImport.Read(file, true);
             duplicate.Merge(merged, true);
             Check(duplicate.Added == 0 && duplicate.Duplicates == 3, "Reimporting a list skips existing task identifiers.");

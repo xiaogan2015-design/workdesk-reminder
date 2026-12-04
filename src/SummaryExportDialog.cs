@@ -24,8 +24,8 @@ namespace WorkDesk
             SetResourceReference(BackgroundProperty, "Canvas");
             Title = "勾选导出工作总结";
             Width = 550;
-            MinHeight = 298;
-            Height = Math.Min(SystemParameters.WorkArea.Height, Math.Min(555, Math.Max(298, 210 + 26 * ordered.Length)));
+            SizeToContent = SizeToContent.Height;
+            MaxHeight = Math.Min(SystemParameters.WorkArea.Height, 620);
             ShowInTaskbar = false;
             ResizeMode = ResizeMode.NoResize;
             WindowStartupLocation = WindowStartupLocation.CenterOwner;

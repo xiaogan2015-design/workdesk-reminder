@@ -13,10 +13,10 @@ namespace WorkDesk
 {
     internal static class MarkdownExport
     {
-        public static string Plan(WorkState state, DateTimeOffset now)
+        public static string Plan(WorkState state, DateTimeOffset now, ISet<string> included = null)
         {
             var output = new StringBuilder("# 事项清单\n\n");
-            AppendPlan(output, state, now, "##");
+            AppendPlan(output, state, now, "##", included);
             return output.ToString();
         }
 
@@ -249,13 +249,13 @@ namespace WorkDesk
                 return "workdesk-images-" + BitConverter.ToString(hash.ComputeHash(bytes), 0, 8).Replace("-", "").ToLowerInvariant();
         }
 
-        private static void AppendPlan(StringBuilder output, WorkState state, DateTimeOffset now, string heading)
+        private static void AppendPlan(StringBuilder output, WorkState state, DateTimeOffset now, string heading, ISet<string> included = null)
         {
             var focus = state.FocusItems(now.Date);
             var quadrants = new[] { "待判断", "重要且紧急", "重要不紧急", "紧急不重要", "不重要不紧急" };
             foreach (var group in new[] { TaskFilter.Pending, TaskFilter.Completed, TaskFilter.Archived })
             {
-                var items = state.FilterTasks(group, now).ToArray();
+                var items = state.FilterTasks(group, now).Where(item => included == null || included.Contains(item.Id)).ToArray();
                 if (group == TaskFilter.Archived && items.Length == 0) continue;
                 string label = group == TaskFilter.Archived ? "已归档" : group == TaskFilter.Completed ? "已完成" : "待处理";
                 output.Append(heading).Append(' ').Append(label).Append("\n\n");
@@ -274,6 +274,11 @@ namespace WorkDesk
                     output.Append("  - 提前提醒分钟数：").Append(item.LeadMinutes.ToString(CultureInfo.InvariantCulture)).Append('\n');
                     output.Append("  - 已提醒：").Append(item.ReminderShown ? "是" : "否").Append('\n');
                     output.Append("  - 暂停自动归档：").Append(item.AutoArchivePaused ? "是" : "否").Append('\n');
+                    if (item.CreatedUtc.HasValue)
+                    {
+                        output.Append("  - 创建时间：").Append(LocalTime(item.CreatedUtc.Value, "yyyy-MM-dd HH:mm:ss")).Append('\n');
+                        output.Append("  - 创建时间 UTC：").Append(item.CreatedUtc.Value.ToString("o", CultureInfo.InvariantCulture)).Append('\n');
+                    }
                     if (item.DueUtc.HasValue)
                     {
                         output.Append("  - 截止时间：").Append(LocalTime(item.DueUtc.Value, "yyyy-MM-dd HH:mm")).Append('\n');

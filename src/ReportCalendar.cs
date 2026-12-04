@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Windows;
 using System.Windows.Automation;
@@ -18,14 +19,14 @@ namespace WorkDesk
 
         private UIElement BuildReportCalendar()
         {
-            calendarMonth = new DateTime(summaryDate.Year, summaryDate.Month, 1);
             reportCalendar = new StackPanel { Margin = new Thickness(0, 0, 0, 15) };
             return reportCalendar;
         }
 
         private void RefreshReportCalendar()
         {
-            var recorded = new HashSet<string>(state.Summaries.Where(report => report.EffectiveKind == summaryKind).Select(report => report.Period));
+            var reports = CalendarReports();
+            var recorded = new HashSet<string>(reports.Select(report => report.Period));
             reportCalendar.Children.Clear();
             var header = new DockPanel { Margin = new Thickness(0, 0, 0, 7) };
             var year = CalendarButton("年", "按年查看记录", delegate { calendarYear = true; RefreshReportCalendar(); }, calendarYear ? "Primary" : null);
@@ -58,6 +59,14 @@ namespace WorkDesk
             var legend = Ui.Text(mark + "表示已保存的" + ReportName(summaryKind) + "，标在周期首日。", "Hint");
             legend.Margin = new Thickness(0, 6, 0, 0);
             reportCalendar.Children.Add(legend);
+            RefreshHistory(reports);
+        }
+
+        private WorkSummary[] CalendarReports()
+        {
+            string prefix = calendarMonth.ToString(calendarYear ? "yyyy-" : "yyyy-MM-", CultureInfo.InvariantCulture);
+            return state.Summaries.Where(report => report.EffectiveKind == summaryKind && report.Period.StartsWith(prefix, StringComparison.Ordinal))
+                .OrderByDescending(report => report.Period).ToArray();
         }
 
         private void ShiftCalendar(int offset)
@@ -101,7 +110,7 @@ namespace WorkDesk
                 if (saved)
                 {
                     var button = CalendarButton("", "打开" + ReportName(summaryKind) + " " + key,
-                        delegate { OpenSummary(day, summaryKind); }, selected ? "Primary" : null);
+                        delegate { OpenSummary(day, summaryKind, true); }, selected ? "Primary" : null);
                     button.Content = label;
                     AutomationProperties.SetItemStatus(button, selected ? "正在查看，已保存" : "已保存");
                     button.Padding = new Thickness(0, 2, 0, 2);

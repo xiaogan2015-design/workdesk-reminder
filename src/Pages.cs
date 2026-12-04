@@ -169,13 +169,18 @@ namespace WorkDesk
             return OpenSummary(date, weekly ? ReportKind.Weekly : ReportKind.Daily);
         }
 
-        internal bool OpenSummary(DateTime date, ReportKind kind)
+        internal bool OpenSummary(DateTime date, ReportKind kind, bool keepCalendar = false)
         {
             if (taskEditor != null) return false;
             DateTime period = state.ReportStart(date, kind);
             if (page == DeskPage.Summary && summaryDate == period && summaryKind == kind)
             {
                 summaryAnchor = date.Date;
+                if (!keepCalendar)
+                {
+                    calendarMonth = new DateTime(date.Year, date.Month, 1);
+                    RefreshReportCalendar();
+                }
                 return true;
             }
             try
@@ -186,6 +191,7 @@ namespace WorkDesk
             }
             catch (Exception ex) { Banner("无法读取这篇总结：" + ex.Message); return false; }
             if (!CanLeaveSummary()) return false;
+            if (page != DeskPage.Summary || !keepCalendar) calendarMonth = new DateTime(date.Year, date.Month, 1);
             summaryDate = period;
             summaryAnchor = date.Date;
             summaryKind = kind;
@@ -372,7 +378,7 @@ namespace WorkDesk
                     kind == ReportKind.Weekly && !state.Settings.WeeklyEnabled ||
                     kind == ReportKind.Monthly && !state.Settings.MonthlyEnabled ||
                     kind == ReportKind.Custom && !state.Settings.CustomEnabled) continue;
-                var tab = Ui.Button(ReportName(kind), delegate { OpenSummary(summaryAnchor, kind); }, summaryKind == kind ? "Quiet" : null);
+                var tab = Ui.Button(ReportName(kind), delegate { OpenSummary(summaryAnchor, kind, true); }, summaryKind == kind ? "Quiet" : null);
                 tab.Margin = new Thickness(0, 0, 7, 0);
                 tabs.Children.Add(tab);
             }
@@ -489,8 +495,16 @@ namespace WorkDesk
             selectExportButton = Ui.Button("勾选导出", delegate { ExportSelectedSummaries(); });
             selectExportButton.HorizontalAlignment = HorizontalAlignment.Left;
             selectExportButton.Padding = new Thickness(9, 5, 9, 5);
-            selectExportButton.Margin = new Thickness(0, 7, 0, 0);
-            historyHeader.Children.Add(selectExportButton);
+            selectExportButton.Margin = new Thickness(0, 7, 5, 0);
+            var moreExport = Ui.Button("更多导出功能", delegate {
+                new DeskPrompt(this, "更多导出功能", "请到「设置 → 导入与导出」选择「导出事项」或「导出工作总结」，可按时间范围导出。").ShowDialog();
+            });
+            moreExport.Padding = selectExportButton.Padding;
+            moreExport.Margin = new Thickness(0, 7, 0, 0);
+            var exportActions = new WrapPanel();
+            exportActions.Children.Add(selectExportButton);
+            exportActions.Children.Add(moreExport);
+            historyHeader.Children.Add(exportActions);
             DockPanel.SetDock(historyHeader, Dock.Top);
             history.Children.Add(historyHeader);
             historyRows = new StackPanel();
@@ -498,16 +512,20 @@ namespace WorkDesk
             var historyCard = WorkspacePanel(history, true);
             Grid.SetColumn(historyCard, 2);
             summaryLayout.Children.Add(historyCard);
-            RefreshHistory();
+            RefreshReportCalendar();
             return summaryLayout;
         }
 
         private void ExportSelectedSummaries()
         {
-            var dialog = new SummaryExportDialog(this, state.Summaries);
+            var dialog = new SummaryExportDialog(this, CalendarReports());
             if (dialog.ShowDialog() != true) return;
-            var reports = dialog.SelectedReports;
-            ExportFile("工作总结-" + WorkState.PeriodKey(DateTime.Today, false), ReportFormats,
+            ExportSummaries(dialog.SelectedReports, ReportName(summaryKind));
+        }
+
+        private void ExportSummaries(WorkSummary[] reports, string name)
+        {
+            ExportFile(name + "-" + WorkState.PeriodKey(DateTime.Today, false), ReportFormats,
                 file => MarkdownExport.WriteSummaries(store, file.FileName, reports, state.Appearance.SeparateExportImages));
         }
 
@@ -531,29 +549,35 @@ namespace WorkDesk
             if (!Commit(next)) return false;
             savedSummary = value;
             Banner(ReportName(summaryKind) + (clear ? "已清除。" : "已保存。"));
-            RefreshHistory();
+            RefreshReportCalendar();
             return true;
         }
 
-        private void RefreshHistory()
+        private void RefreshHistory(WorkSummary[] reports)
         {
-            RefreshReportCalendar();
-            selectExportButton.IsEnabled = state.Summaries.Count != 0;
+            selectExportButton.IsEnabled = reports.Length != 0;
             historyRows.Children.Clear();
-            foreach (var summary in state.Summaries.Where(s => s.EffectiveKind == summaryKind).OrderByDescending(s => s.Period))
+            foreach (var summary in reports)
             {
                 DateTime date = DateTime.ParseExact(summary.Period, "yyyy-MM-dd", CultureInfo.InvariantCulture);
                 bool selected = date == summaryDate;
-                var button = Ui.Button(summary.Period, delegate { OpenSummary(date, summaryKind); }, selected ? "Primary" : null);
+                var button = Ui.Button(summary.Period, delegate { OpenSummary(date, summaryKind, true); }, selected ? "Primary" : null);
                 button.Padding = new Thickness(13, 8, 13, 8);
                 button.Margin = new Thickness(0, 0, 4, 6);
                 button.HorizontalContentAlignment = HorizontalAlignment.Left;
                 if (selected) AutomationProperties.SetItemStatus(button, "正在查看");
-                string preview = SummaryImage.Reference.Replace(summary.Text, "[截图]");
-                button.ToolTip = preview.Length <= 180 ? preview : preview.Substring(0, 180) + "…";
+                button.ToolTip = "查看总结";
+                button.ToolTipOpening += delegate {
+                    try
+                    {
+                        string preview = SummaryImage.Reference.Replace(summary.Text, "[截图]");
+                        button.ToolTip = preview.Length <= 180 ? preview : preview.Substring(0, 180) + "…";
+                    }
+                    catch (Exception) { button.ToolTip = "无法读取总结预览。"; }
+                };
                 historyRows.Children.Add(button);
             }
-            if (historyRows.Children.Count == 0) historyRows.Children.Add(Ui.Text("保存后可从这里回看。", "Hint"));
+            if (reports.Length == 0) historyRows.Children.Add(Ui.Text("这段时间没有已保存的" + ReportName(summaryKind) + "。", "Hint"));
         }
 
         private UIElement BuildSettingsPage()

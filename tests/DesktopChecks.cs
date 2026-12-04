@@ -126,7 +126,9 @@ namespace WorkDesk
             Check(window.Element<TextBlock>("PendingCount").Text == "1" && rows.Items.Count == 1, "Saving refreshes the dashboard.");
             Check(((Border)DashboardView(rows, 0)).Margin.Bottom > 0 && AutomationProperties.GetItemStatus(DashboardView(rows, 0)) == "待处理",
                 "Pending items appear in separate cards with a textual status.");
-            Check(store.Load().Tasks.Single().Notes == "两条说明\n续行", "The notes are persisted.");
+            var savedTask = store.Load().Tasks.Single();
+            Check(savedTask.Notes == "两条说明\n续行" && savedTask.CreatedUtc.HasValue &&
+                savedTask.CreatedUtc.Value.ToLocalTime().Date == DateTime.Today, "Notes and the creation date are persisted.");
             Click(window.Element<Button>("CopyPlan"));
             var copiedPlan = ReadClipboardText();
             Check(copiedPlan.Contains("事项标识：" + window.State.Tasks.Single().Id) &&
@@ -1769,7 +1771,9 @@ namespace WorkDesk
             state.Tasks.Add(new WorkItem { Title = "逾期示例", DueUtc = now.AddDays(-1) });
             state.Tasks.Add(new WorkItem { Title = "完成示例", CompletedUtc = now, DueUtc = now.AddHours(-2) });
             for (int i = 0; i < 30; i++) state.Tasks.Add(new WorkItem { Title = "滚动检查 " + i });
-            for (int i = 0; i < 36; i++) state.SetSummary(DateTime.Today.AddDays(-i), false, "历史示例 " + i, now);
+            var yearStart = new DateTime(DateTime.Today.Year, 1, 1);
+            for (int i = 0; i < 36; i++) state.SetSummary(yearStart.AddDays(i), false, "历史示例 " + i, now);
+            state.SetSummary(DateTime.Today, false, "今日示例", now);
             var window = new MainWindow(store, state);
             window.Show();
             window.UpdateLayout();
@@ -1858,6 +1862,7 @@ namespace WorkDesk
             Check(list.VerticalOffset > 0 && page.VerticalOffset > 0 && wheel.Handled,
                 "At the end of an inner list, the mouse wheel continues scrolling the page.");
             Click(window.Element<Button>("SummaryNav"));
+            Click(Find<Button>(window.Element<ContentControl>("OtherPage"), "按年查看记录"));
             window.UpdateLayout();
             var history = Descendants<ScrollViewer>(window.Element<ContentControl>("OtherPage")).Single();
             history.ScrollToEnd();
@@ -1898,20 +1903,23 @@ namespace WorkDesk
 
         private static void CheckExportDialog(MainWindow window, IEnumerable<WorkSummary> reports)
         {
-            var dialog = new SummaryExportDialog(window, reports);
+            var fourth = new WorkSummary { Period = WorkState.PeriodKey(DateTime.Today.AddDays(-2), false) };
+            var dialog = new SummaryExportDialog(window, reports.Concat(new[] { fourth }));
             Exception failure = null;
             window.Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(delegate {
                 try
                 {
                     var boxes = Descendants<CheckBox>(dialog).ToArray();
                     var export = Descendants<Button>(dialog).Single(button => button.Content as string == "导出所选总结");
-                    Check(boxes.Length == 3 && !export.IsEnabled, "Export opens with all saved reports across both types unselected.");
+                    Check(boxes.Length == 4 && !export.IsEnabled, "Export opens with all saved reports across both types unselected.");
+                    Check(Descendants<ScrollViewer>(dialog).Single().ScrollableHeight == 0,
+                        "Four reports fit above the export actions without scrolling.");
                     Click(Descendants<Button>(dialog).Single(button => button.Content as string == "全选"));
                     Check(boxes.All(box => box.IsChecked == true) && export.IsEnabled, "All saved reports can be selected.");
                     Click(Descendants<Button>(dialog).Single(button => button.Content as string == "清空勾选"));
                     Check(boxes.All(box => box.IsChecked == false) && !export.IsEnabled, "Clearing selection prevents an empty export.");
                     boxes[0].IsChecked = true;
-                    boxes[2].IsChecked = true;
+                    boxes[3].IsChecked = true;
                     Click(export);
                 }
                 catch (Exception ex) { failure = ex; }
@@ -1921,6 +1929,51 @@ namespace WorkDesk
             if (failure != null) throw new InvalidOperationException("Selected export dialog check failed.", failure);
             Check(accepted && dialog.SelectedReports.Length == 2 && dialog.SelectedReports.Any(report => report.Weekly),
                 "The selected export dialog returns the two checked reports.");
+
+            var many = Enumerable.Range(0, 40).Select(i => new WorkSummary { Period = WorkState.PeriodKey(DateTime.Today.AddDays(-i), false) });
+            var longDialog = new SummaryExportDialog(window, many);
+            try
+            {
+                longDialog.Show();
+                longDialog.UpdateLayout();
+                var list = Descendants<ScrollViewer>(longDialog).Single();
+                list.ScrollToEnd();
+                longDialog.UpdateLayout();
+                Check(longDialog.ActualHeight <= longDialog.MaxHeight && list.VerticalOffset > 0 &&
+                    Descendants<Button>(longDialog).Single(button => button.Content as string == "导出所选总结").IsVisible,
+                    "Long export lists scroll inside the height limit while the export action stays visible.");
+            }
+            finally { longDialog.Close(); }
+        }
+
+        private static void CheckContentExportRange(MainWindow window)
+        {
+            var today = new DateTime(2026, 12, 4);
+            var dialog = new ContentExportDialog(window, false, today);
+            Exception failure = null;
+            window.Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(delegate {
+                try
+                {
+                    Find<ComboBox>(dialog, "时间范围").SelectedIndex = 4;
+                    Find<ComboBox>(dialog, "总结类型").SelectedIndex = 3;
+                    var export = Descendants<Button>(dialog).Single(button => button.Content as string == "继续导出");
+                    var start = Find<TextBox>(dialog, "开始日期（YYYY-MM-DD）");
+                    start.Text = "2026-12-05";
+                    Click(export);
+                    Check(dialog.IsVisible, "An inverted custom range keeps the export form open.");
+                    start.Text = "2026-12-01";
+                    Click(export);
+                }
+                catch (Exception ex) { failure = ex; }
+                finally { if (dialog.IsVisible) dialog.Close(); }
+            }));
+            bool accepted = dialog.ShowDialog() == true;
+            if (failure != null) throw new InvalidOperationException("Content export range check failed.", failure);
+            var first = new DateTime(2026, 12, 1);
+            Check(accepted && dialog.Kind == ReportKind.Monthly && dialog.Includes(first) && dialog.Includes(today) &&
+                !dialog.Includes(first.AddDays(-1)) && !dialog.Includes(today.AddDays(1)) && !dialog.Includes(null) &&
+                dialog.IncludesReport(new WorkSummary { Period = WorkState.PeriodKey(first, false) }),
+                "A custom export includes both endpoints and skips tasks with unknown creation dates.");
         }
 
         private static void SetBody(SummaryEditor editor, string text)
@@ -2078,11 +2131,13 @@ namespace WorkDesk
             var today = DateTime.Today;
             var first = new DateTime(today.Year, today.Month, 1);
             var other = first == today ? first.AddDays(1) : first;
+            var anotherMonth = first.AddMonths(first.Month == 12 ? -1 : 1);
             var state = new WorkState { Appearance = new AppearanceSettings { Palette = ThemeColor.SkyBlue, Layout = WorkspaceStyle.TopNav } };
             foreach (var name in new[] { "整理发布记录", "补充验收清单", "评审反馈", "下周安排" })
                 state.Tasks.Add(new WorkItem { Title = name, Notes = name == "整理发布记录" ? "规划中的详情" : "" });
             state.SetSummary(today, false, "今日记录", DateTime.UtcNow);
             state.SetSummary(other, false, "另一篇日报", DateTime.UtcNow);
+            state.SetSummary(anotherMonth, false, "另一个月的日报", DateTime.UtcNow);
             state.SetSummary(today, true, "本周记录", DateTime.UtcNow);
             store.Save(state);
 
@@ -2171,8 +2226,31 @@ namespace WorkDesk
                 store.Load().FocusItems(today.AddDays(1)).Length == 0, "The workbench previews the current date focus only.");
 
             window.OpenSummary(today, false);
+            var anotherKey = WorkState.PeriodKey(anotherMonth, false);
+            Check(!Descendants<Button>(page).Any(button => button.Content as string == anotherKey),
+                "Monthly history omits reports outside the displayed month.");
             Click(Find<Button>(page, "按年查看记录"));
+            Check(Descendants<Button>(page).Any(button => button.Content as string == anotherKey),
+                "Yearly history includes other months from the displayed year.");
+            Click(Find<Button>(page, "下一年"));
+            Check(!Descendants<Button>(page).Single(button => button.Content as string == "勾选导出").IsEnabled,
+                "A displayed year without saved reports disables selected export.");
+            Click(Find<Button>(page, "上一年"));
             Click(Find<Button>(page, "查看 " + today.Month + "月，已记录 2 篇"));
+            var selectedExport = Descendants<Button>(page).Single(button => button.Content as string == "勾选导出");
+            bool monthlySelection = false;
+            window.Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(delegate {
+                var dialog = Application.Current.Windows.OfType<SummaryExportDialog>().SingleOrDefault();
+                if (dialog == null) return;
+                try
+                {
+                    var choices = Descendants<CheckBox>(dialog).Select(box => (WorkSummary)box.Tag).ToArray();
+                    monthlySelection = choices.Length == 2 && choices.All(report => report.EffectiveKind == ReportKind.Daily && report.Period != anotherKey);
+                }
+                finally { dialog.Close(); }
+            }));
+            Click(selectedExport);
+            Check(monthlySelection, "Selected export lists only the current report type and displayed month.");
             var key = WorkState.PeriodKey(other, false);
             var todayKey = WorkState.PeriodKey(today, false);
             var accent = AppearancePalette.Brush("Accent");
@@ -2198,11 +2276,15 @@ namespace WorkDesk
             var blankCell = Find<Border>(page, WorkState.PeriodKey(blank, false));
             Check(blankCell.Background == accent && Descendants<System.Windows.Shapes.Ellipse>(blankCell).Single().Visibility == Visibility.Hidden,
                 "A blank report date is still selected without implying that a report was saved.");
-            window.OpenSummary(today, true);
+            window.OpenSummary(WorkState.WeekStart(today), true);
             Check(Find<Button>(page, "打开周报 " + WorkState.PeriodKey(today, true)) != null &&
                 !Descendants<Button>(page).Any(button => AutomationProperties.GetName(button).StartsWith("打开日报 ")),
                 "Weekly calendars highlight saved reports at their Monday dates only.");
             Click(window.Element<Button>("SettingsNav"));
+            Check(Descendants<Button>(page).Any(button => button.Content as string == "导出事项") &&
+                Descendants<Button>(page).Any(button => button.Content as string == "导出工作总结"),
+                "Import and export settings exposes both range export actions.");
+            CheckContentExportRange(window);
             Check(Find<TextBox>(page, "数据目录").Text == store.DataDirectory &&
                 Find<TextBox>(page, "自动备份目录").Text == store.BackupDirectory, "Settings displays both effective folders.");
             Check(Descendants<Button>(page).Any(button => button.Content as string == "导出换机包") &&

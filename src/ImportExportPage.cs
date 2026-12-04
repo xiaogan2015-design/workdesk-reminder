@@ -1,7 +1,13 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Effects;
 using Microsoft.Win32;
 
 namespace WorkDesk
@@ -45,11 +51,95 @@ namespace WorkDesk
             tasks.Margin = new Thickness(0, 0, 8, 6);
             imports.Children.Add(tasks);
             var summaries = Ui.Button("导入工作总结", delegate { SelectImportFile(false); });
-            summaries.Margin = new Thickness(0, 0, 0, 6);
+            summaries.Margin = new Thickness(0, 0, 8, 6);
             imports.Children.Add(summaries);
+            var exportTasks = Ui.Button("导出事项", delegate { ExportContentRange(true); });
+            exportTasks.Margin = new Thickness(0, 0, 8, 6);
+            imports.Children.Add(exportTasks);
+            var exportSummaries = Ui.Button("导出工作总结", delegate { ExportContentRange(false); });
+            exportSummaries.Margin = new Thickness(0, 0, 0, 6);
+            imports.Children.Add(exportSummaries);
             panel.Children.Add(imports);
             panel.Children.Add(Ui.Text("支持 Markdown 和 ZIP，自动识别内嵌图片及同目录的相对图片路径。重复记录跳过，导入前可查看数量。", "Hint"));
             return Ui.Card(panel);
+        }
+
+        private void ExportContentRange(bool tasks)
+        {
+            var now = DateTimeOffset.Now;
+            var range = new ContentExportDialog(this, tasks, now.Date);
+            if (range.ShowDialog() != true) return;
+            try
+            {
+                if (tasks)
+                {
+                    var items = state.Tasks.Concat(state.ArchivedTasks()).Where(item =>
+                        range.Includes(item.CreatedUtc.HasValue ? (DateTime?)item.CreatedUtc.Value.ToLocalTime().Date : null)).ToArray();
+                    if (items.Length == 0)
+                    {
+                        ShowEmptyTaskExportNotice();
+                        return;
+                    }
+                    var markdown = MarkdownExport.Plan(state, now, new HashSet<string>(items.Select(item => item.Id)));
+                    ExportFile("事项清单-" + WorkState.PeriodKey(now.Date, false), ReportFormats,
+                        file => MarkdownExport.WriteWithImages(store, file.FileName, markdown,
+                            MarkdownExport.TaskImages(items), state.Appearance.SeparateExportImages));
+                }
+                else
+                {
+                    var reports = state.Summaries.Where(report =>
+                        (!range.Kind.HasValue || range.Kind.Value == report.EffectiveKind) && range.IncludesReport(report)).ToArray();
+                    if (reports.Length == 0) { Banner("所选范围没有可导出的工作总结。"); return; }
+                    ExportSummaries(reports, range.Kind.HasValue ? ReportName(range.Kind.Value) : "工作总结");
+                }
+            }
+            catch (Exception ex) { Banner("导出失败：" + ex.Message); }
+        }
+
+        private void ShowEmptyTaskExportNotice()
+        {
+            const string title = "没有可导出的事项";
+            var icon = new TextBlock {
+                Text = "\uE783", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 19,
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
+            };
+            icon.SetResourceReference(TextBlock.ForegroundProperty, "AccentInk");
+            var badge = new Border {
+                Width = 42, Height = 42, CornerRadius = new CornerRadius(10), Margin = new Thickness(0, 0, 13, 0),
+                Child = icon, VerticalAlignment = VerticalAlignment.Center
+            };
+            badge.SetResourceReference(Border.BackgroundProperty, "AccentSoft");
+
+            var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            text.Children.Add(Ui.Text(title, "SectionTitle"));
+            var message = Ui.Text("试试选择其他时间范围，比如「所有」。", "Hint");
+            message.Margin = new Thickness(0, 5, 0, 0);
+            text.Children.Add(message);
+
+            var panel = new DockPanel();
+            DockPanel.SetDock(badge, Dock.Left);
+            panel.Children.Add(badge);
+            panel.Children.Add(text);
+
+            var card = Ui.Card(panel);
+            card.Focusable = true;
+            card.Margin = new Thickness(12);
+            card.Effect = new DropShadowEffect { BlurRadius = 16, ShadowDepth = 2, Opacity = 0.22 };
+            AutomationProperties.SetName(card, title);
+            var popup = new Popup {
+                Child = card, PlacementTarget = this, Placement = PlacementMode.Center,
+                AllowsTransparency = true, StaysOpen = false
+            };
+            var previousFocus = Keyboard.FocusedElement;
+            popup.Opened += delegate { card.Focus(); };
+            popup.Closed += delegate { if (IsActive && previousFocus != null) Keyboard.Focus(previousFocus); };
+            card.MouseLeftButtonDown += delegate { popup.IsOpen = false; };
+            card.KeyDown += delegate(object sender, KeyEventArgs e) {
+                if (e.Key != Key.Escape) return;
+                e.Handled = true;
+                popup.IsOpen = false;
+            };
+            popup.IsOpen = true;
         }
 
         private void SelectImportFile(bool tasks)
