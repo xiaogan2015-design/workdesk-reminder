@@ -6,7 +6,7 @@
 
 [查看历史版本](https://codehub-g.huawei.com/g00618307/workdesk-reminder/files/releases) · [查看版本记录](https://codehub-g.huawei.com/g00618307/workdesk-reminder/files/main/CHANGELOG.md)
 
-当前版本为 **v2.0.5**，本页截图使用隔离样例数据拍摄。[下载单文件 EXE](https://codehub-dg-g.huawei.com/api/v4/projects/6373328/repository/files/release%2FWorkDesk-v2.0.5.exe/raw?ref=v2.0.5)（357,888 字节），SHA-256：`f83da6e2ee1c9493746b36e3939146648bf760ac67f042b546e17c4c9ce275d7`。
+当前版本为 **v2.0.6**，本页截图使用隔离样例数据拍摄。[下载单文件 EXE](https://codehub-dg-g.huawei.com/api/v4/projects/6373328/repository/files/release%2FWorkDesk-v2.0.6.exe/raw?ref=v2.0.6)（364,032 字节），SHA-256：`c4111d0e4412b7432e5cfc658e70d547f3ed512481399aaddbfb431ae9e3fc23`。
 
 支持安装了 .NET Framework 4.8 或 4.8.1 的 Windows 10／11。更新前，建议先导出完整备份，并从托盘退出旧版，再运行新版 EXE。
 
@@ -17,6 +17,8 @@
 ![工作台：父子事项展开、折叠及同一行的进度和分组标签](docs/images/readme-workbench.png)
 
 **创建和折叠。** 点击普通待办事项右侧「＋」创建子事项；子事项只缩进一层，不会再出现「＋」。有子事项的父项最左侧可展开或折叠。子事项继承父项分组，也可以分别设置截止时间和提醒。
+
+**拖动排序和调整父子关系。** 在「全部待办」和「今日到期」中，拖到行的上沿或下沿可排序，父事项会带着子事项一起移动。拖到普通事项行的中间可设为子事项，拖到普通事项行的上沿或下沿可将子事项移出。两种筛选共用保存的手动顺序。
 
 ![新建子事项：显示所属父事项](docs/design-previews/appearance/subtasks/wpf-create.png)
 

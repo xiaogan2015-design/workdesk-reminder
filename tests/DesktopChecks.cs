@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -30,7 +31,11 @@ namespace WorkDesk
                 Check(RenderOptions.ProcessRenderMode == System.Windows.Interop.RenderMode.SoftwareOnly,
                     "WorkDesk uses software rendering.");
                 if (args.Contains("--groups")) CheckTaskGroupVisuals(store);
-                else if (args.Contains("--subtasks")) CheckSubtasks(store);
+                else if (args.Contains("--subtasks"))
+                {
+                    CheckSubtasks(store);
+                    CheckTaskDrops(store);
+                }
                 else if (args.Contains("--virtualization"))
                 {
                     CheckDashboardVirtualization(store);
@@ -208,12 +213,60 @@ namespace WorkDesk
             CheckContentTransfer(store);
             CheckTaskGroups(store);
             CheckSubtasks(store);
+            CheckTaskDrops(store);
+        }
+
+        private static void CheckTaskDrops(StateStore store)
+        {
+            var parent = new WorkItem { Title = "拖动父事项", DueUtc = DateTime.Today.ToUniversalTime() };
+            var child = new WorkItem { Title = "折叠的子事项", ParentId = parent.Id };
+            var task = new WorkItem { Title = "拖动普通事项", DueUtc = parent.DueUtc.Value.AddHours(1) };
+            var state = new WorkState();
+            state.Tasks.AddRange(new[] { child, task, parent });
+            store.Save(state);
+            var window = new MainWindow(store, store.Load());
+            window.Show();
+            try
+            {
+                var rows = window.Element<ItemsControl>("TaskRows");
+                Click(Find<Button>(rows, "折叠子事项：拖动父事项"));
+                var dragSource = typeof(MainWindow).GetField("draggingTask", BindingFlags.Instance | BindingFlags.NonPublic);
+                var dragEvent = typeof(DragEventArgs).GetConstructor(BindingFlags.Instance | BindingFlags.NonPublic, null,
+                    new[] { typeof(IDataObject), typeof(DragDropKeyStates), typeof(DragDropEffects), typeof(DependencyObject), typeof(Point) }, null);
+                Func<string, string, double, DragDropEffects> drop = (source, target, fraction) => {
+                    window.UpdateLayout();
+                    var row = Find<Border>(rows, "编辑事项：" + target);
+                    dragSource.SetValue(window, window.State.FindTask(source));
+                    try
+                    {
+                        var args = (DragEventArgs)dragEvent.Invoke(new object[] {
+                            new DataObject("WorkDesk.PendingTask", source), DragDropKeyStates.None, DragDropEffects.Move,
+                            row, new Point(row.ActualWidth / 2, row.ActualHeight * fraction)
+                        });
+                        args.RoutedEvent = DragDrop.DropEvent;
+                        row.RaiseEvent(args);
+                        return args.Effects;
+                    }
+                    finally { dragSource.SetValue(window, null); }
+                };
+                Check(drop(parent.Id, task.Title, 0.9) == DragDropEffects.Move &&
+                    store.Load().FilterTasks(TaskFilter.Pending, DateTimeOffset.Now, useManualOrder: true).First().Id == task.Id &&
+                    !Descendants<Border>(rows).Any(row => AutomationProperties.GetName(row) == "编辑事项：" + child.Title),
+                    "Dropping a collapsed parent after another row moves the branch and keeps it collapsed.");
+                var filters = window.Element<WrapPanel>("Filters").Children.Cast<Button>().ToArray();
+                Click(filters[(int)TaskFilter.Today]);
+                Check(drop(task.Id, parent.Title, 0.5) == DragDropEffects.Move && store.Load().FindTask(task.Id).ParentId == parent.Id,
+                    "Dropping in the middle of a Today row creates a child.");
+                Check(drop(task.Id, parent.Title, 0.1) == DragDropEffects.Move && store.Load().FindTask(task.Id).ParentId == null,
+                    "Dropping a child at the upper edge makes it a regular task ahead of its former parent.");
+            }
+            finally { window.Close(); }
         }
 
         private static void CheckSubtasks(StateStore store)
         {
-            var parent = new WorkItem { Title = "准备季度复盘", GroupName = "团队协作", DueUtc = DateTime.UtcNow.AddMinutes(-10) };
-            var child = new WorkItem { Title = "收集项目进展", ParentId = parent.Id, GroupName = parent.GroupName, DueUtc = DateTime.UtcNow.AddMinutes(-20) };
+            var parent = new WorkItem { Title = "准备季度复盘", GroupName = "团队协作", DueUtc = DateTime.UtcNow };
+            var child = new WorkItem { Title = "收集项目进展", ParentId = parent.Id, GroupName = parent.GroupName, DueUtc = DateTime.Today.ToUniversalTime() };
             var done = new WorkItem { Title = "整理关键指标", ParentId = parent.Id, GroupName = parent.GroupName, CompletedUtc = DateTime.UtcNow };
             foreach (WorkspaceStyle layout in Enum.GetValues(typeof(WorkspaceStyle)))
             {
@@ -250,15 +303,21 @@ namespace WorkDesk
                 Check(!Descendants<Border>(rows).Any(row => AutomationProperties.GetName(row) == "编辑事项：收集项目进展"),
                     "Collapsing the branch removes its child from the realized list.");
                 var filters = window.Element<WrapPanel>("Filters").Children.Cast<Button>().ToArray();
+                Check(parentRow.AllowDrop && childRow.AllowDrop, "Both parent and child rows accept drops in Pending.");
+                Click(filters[(int)TaskFilter.Today]);
+                Check(Find<Border>(rows, "编辑事项：准备季度复盘").AllowDrop && Find<Border>(rows, "编辑事项：收集项目进展").AllowDrop,
+                    "Both parent and child rows accept drops in Today.");
                 Click(filters[(int)TaskFilter.Overdue]);
-                Check(Find<Border>(rows, "编辑事项：收集项目进展").Visibility == Visibility.Visible,
+                Check(Find<Border>(rows, "编辑事项：收集项目进展").Visibility == Visibility.Visible &&
+                    !Find<Border>(rows, "编辑事项：收集项目进展").AllowDrop,
                     "A collapsed branch in Pending does not carry over into the Overdue filter.");
                 Click(Find<Button>(rows, "折叠子事项：准备季度复盘"));
                 Check(!Descendants<Border>(rows).Any(row => AutomationProperties.GetName(row) == "编辑事项：收集项目进展"),
                     "The current date filter has an independent, working collapse button.");
                 Click(filters[(int)TaskFilter.Completed]);
                 var completedRow = Find<Border>(rows, "编辑事项：整理关键指标");
-                Check(Descendants<TextBlock>(completedRow).Any(text => text.Inlines.OfType<Run>().Any(run => run.Text.Contains("所属父事项：准备季度复盘"))) &&
+                Check(!completedRow.AllowDrop &&
+                    Descendants<TextBlock>(completedRow).Any(text => text.Inlines.OfType<Run>().Any(run => run.Text.Contains("所属父事项：准备季度复盘"))) &&
                     !Descendants<Border>(rows).Any(row => AutomationProperties.GetName(row) == "编辑事项：准备季度复盘"),
                     "A completed child displays its pending parent's name without adding that parent to completed results.");
                 if (layout == WorkspaceStyle.Cards || layout == WorkspaceStyle.Original)

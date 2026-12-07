@@ -306,6 +306,7 @@ internal static class StateChecks
             CheckLegacyChecklistData(store, backup, today);
             CheckContentImport(folder, image);
             CheckSubtaskData(folder, now);
+            CheckPendingTaskMoves(folder, now);
         }
         finally
         {
@@ -323,6 +324,45 @@ internal static class StateChecks
             if (Directory.Exists(folder) && !Directory.EnumerateFileSystemEntries(folder).Any()) Directory.Delete(folder);
         }
         Console.WriteLine("Passed {0} state and reminder checks.", assertions);
+    }
+
+    private static void CheckPendingTaskMoves(string folder, DateTimeOffset now)
+    {
+        var parent = new WorkItem { Title = "父事项", DueUtc = now.UtcDateTime.AddHours(-2), GroupName = "项目组" };
+        var child = new WorkItem { Title = "子事项", ParentId = parent.Id, DueUtc = now.UtcDateTime.AddDays(1), GroupName = parent.GroupName };
+        var task = new WorkItem { Title = "普通事项", DueUtc = now.UtcDateTime.AddHours(-1) };
+        var archiveParent = new WorkItem { Title = "有归档子事项" };
+        var archived = new WorkItem { Title = "已归档的子事项", ParentId = archiveParent.Id, ArchivedUtc = now.UtcDateTime };
+        var state = new WorkState();
+        state.Tasks.AddRange(new[] { child, task, parent, archiveParent, archived });
+        var store = new StateStore(Path.Combine(folder, "pending-order"));
+        store.Save(state);
+        state = store.Load();
+        Check(state.FilterTasks(TaskFilter.Today, now, useManualOrder: true).Select(item => item.Id).SequenceEqual(new[] { parent.Id, task.Id }),
+            "Existing data starts in due-date order.");
+        Check(state.MovePendingTask(parent.Id, task.Id, TaskDrop.After, false, false, now) &&
+            state.FilterTasks(TaskFilter.Pending, now, useManualOrder: true).Select(item => item.Id).Take(3).SequenceEqual(new[] { task.Id, parent.Id, child.Id }) &&
+            state.FilterTasks(TaskFilter.Today, now, useManualOrder: true).Select(item => item.Id).SequenceEqual(new[] { task.Id, parent.Id }) &&
+            state.FilterTasks(TaskFilter.Overdue, now, useManualOrder: true).First().Id == parent.Id &&
+            state.FilterTasks(TaskFilter.Pending, now).First().Id == parent.Id,
+            "A parent moves with its hidden child, and only the two drag filters share manual order.");
+        Check(!state.MovePendingTask(archiveParent.Id, parent.Id, TaskDrop.Inside, false, false, now) &&
+            !state.MovePendingTask(parent.Id, child.Id, TaskDrop.Inside, true, false, now) &&
+            !state.MovePendingTask(task.Id, child.Id, TaskDrop.Inside, true, false, now) &&
+            !state.MovePendingTask(task.Id, parent.Id, TaskDrop.Before, false, true, now),
+            "Reject nesting under children, nesting tasks with archived children, and cross-group row reordering.");
+        Check(state.MovePendingTask(task.Id, parent.Id, TaskDrop.Inside, false, true, now) &&
+            state.FindTask(task.Id).ParentId == parent.Id && state.FindTask(task.Id).GroupName == parent.GroupName &&
+            state.MovePendingTask(task.Id, child.Id, TaskDrop.Before, true, true, now),
+            "A task can join a parent in another group and be sorted among its siblings.");
+        Check(state.MovePendingTask(child.Id, parent.Id, TaskDrop.Before, false, true, now) &&
+            state.FindTask(child.Id).ParentId == null && state.FindTask(child.Id).GroupName == parent.GroupName,
+            "Dropping a child at a root row edge promotes it and preserves its group.");
+        store.Save(state);
+        var reopened = store.Load();
+        Check(reopened.FilterTasks(TaskFilter.Pending, now, useManualOrder: true).Select(item => item.Id).Take(3).SequenceEqual(new[] { child.Id, parent.Id, task.Id }) &&
+            reopened.FindTask(child.Id).ParentId == null && reopened.FindTask(task.Id).ParentId == parent.Id,
+            "Manual order and updated parent relationships survive reopening.");
     }
 
     private static void CheckSubtaskData(string folder, DateTimeOffset now)

@@ -10,6 +10,7 @@ using System.Text.RegularExpressions;
 namespace WorkDesk
 {
     internal enum TaskQuadrant { Unclassified, DoNow, Schedule, Delegate, Reduce }
+    internal enum TaskDrop { Before, Inside, After }
 
     [DataContract]
     internal sealed class WorkItem
@@ -31,6 +32,7 @@ namespace WorkDesk
         [DataMember(EmitDefaultValue = false)] public TaskQuadrant Quadrant;
         [DataMember(EmitDefaultValue = false)] public string GroupName;
         [DataMember(EmitDefaultValue = false)] public string ParentId;
+        [DataMember(EmitDefaultValue = false)] public int? PendingOrder;
 
         internal static string NormalizeGroupName(string name)
         {
@@ -59,6 +61,7 @@ namespace WorkDesk
         {
             if (CompletedUtc != completedUtc) AutoArchivePaused = false;
             if (CompletedUtc.HasValue && !completedUtc.HasValue) ReminderShown = false;
+            if (completedUtc.HasValue) PendingOrder = null;
             CompletedUtc = completedUtc;
         }
 
@@ -75,6 +78,7 @@ namespace WorkDesk
         public void RestoreFromArchive()
         {
             ArchivedUtc = null;
+            PendingOrder = null;
             AutoArchivePaused = true;
         }
 
@@ -466,7 +470,7 @@ namespace WorkDesk
             }
         }
 
-        public IEnumerable<WorkItem> FilterTasks(TaskFilter filter, DateTimeOffset now)
+        public IEnumerable<WorkItem> FilterTasks(TaskFilter filter, DateTimeOffset now, bool useManualOrder = false)
         {
             if (filter == TaskFilter.Archived)
                 return Tasks.Where(t => t.ArchivedUtc.HasValue).Concat(ArchivedTasks()).OrderByDescending(t => t.ArchivedUtc);
@@ -480,7 +484,39 @@ namespace WorkDesk
                 pending = pending.Where(t => t.DueUtc.HasValue && t.DueUtc.Value.ToLocalTime().Date == now.Date);
             if (filter == TaskFilter.Overdue)
                 pending = pending.Where(t => t.IsOverdue(now.UtcDateTime));
+            if (useManualOrder && (filter == TaskFilter.Pending || filter == TaskFilter.Today))
+                return pending.OrderBy(t => t.PendingOrder ?? Int32.MaxValue).ThenBy(t => t.DueUtc ?? DateTime.MaxValue);
             return pending.OrderBy(t => t.DueUtc ?? DateTime.MaxValue);
+        }
+
+        internal bool CanMovePendingTask(WorkItem source, WorkItem target, TaskDrop drop, bool targetNested, bool grouped)
+        {
+            if (source == null || target == null || source.Id == target.Id || target.ParentId == source.Id ||
+                source.CompletedUtc.HasValue || target.CompletedUtc.HasValue || source.ArchivedUtc.HasValue || target.ArchivedUtc.HasValue)
+                return false;
+            if (drop == TaskDrop.Inside && target.ParentId != null) return false;
+            string parentId = drop == TaskDrop.Inside ? target.Id : targetNested ? target.ParentId : null;
+            if (parentId != null)
+                return source.ParentId == parentId || !HasTaskChildren(source.Id);
+            return !grouped || String.Equals(source.GroupName, target.GroupName, StringComparison.OrdinalIgnoreCase);
+        }
+
+        internal bool MovePendingTask(string sourceId, string targetId, TaskDrop drop, bool targetNested, bool grouped, DateTimeOffset now)
+        {
+            var source = Tasks.Find(item => item.Id == sourceId);
+            var target = Tasks.Find(item => item.Id == targetId);
+            if (!CanMovePendingTask(source, target, drop, targetNested, grouped)) return false;
+
+            string parentId = drop == TaskDrop.Inside ? target.Id : targetNested ? target.ParentId : null;
+            var pending = FilterTasks(TaskFilter.Pending, now, useManualOrder: true).ToList();
+            var moving = pending.Where(item => item == source || item.ParentId == source.Id).ToList();
+            pending.RemoveAll(item => item == source || item.ParentId == source.Id);
+            var anchor = drop == TaskDrop.Inside ? pending.LastOrDefault(item => item.ParentId == parentId) ?? target : target;
+            pending.InsertRange(pending.IndexOf(anchor) + (drop == TaskDrop.Before ? 0 : 1), moving);
+            source.ParentId = parentId;
+            if (parentId != null) source.GroupName = target.GroupName;
+            for (int i = 0; i < pending.Count; i++) pending[i].PendingOrder = i;
+            return true;
         }
 
         public void ArchiveAgedTasks(DateTime utc)

@@ -244,7 +244,7 @@ namespace WorkDesk
         {
             var control = Element<ItemsControl>("TaskRows");
             var rows = new List<DashboardRow>();
-            var items = state.FilterTasks(filter, now).ToArray();
+            var items = state.FilterTasks(filter, now, useManualOrder: true).ToArray();
             var activeChildren = state.Tasks.Where(item => item.ParentId != null && !item.ArchivedUtc.HasValue).ToLookup(item => item.ParentId);
             var groups = GroupTaskRows ? items.ToLookup(item => item.GroupName ?? "", StringComparer.OrdinalIgnoreCase) : null;
             visibleTaskGroups = groups == null ? new string[0] :
@@ -517,14 +517,9 @@ namespace WorkDesk
                 delete.Foreground = Ui.Color("#A12F49");
                 rowActions.Children.Add(delete);
                 AddTaskCell(table, rowActions, 4);
+                WirePendingTaskDrag(card, item, nested);
                 card.MouseLeftButtonUp += delegate(object sender, MouseButtonEventArgs e) {
-                    var source = e.OriginalSource as DependencyObject;
-                    while (source != null && source != card)
-                    {
-                        if (source is ButtonBase) return;
-                        var text = source as FrameworkContentElement;
-                        source = text != null ? text.Parent : (source is Visual ? VisualTreeHelper.GetParent(source) : LogicalTreeHelper.GetParent(source));
-                    }
+                    if (e.Handled || IsTaskRowButton(card, e.OriginalSource as DependencyObject)) return;
                     e.Handled = true;
                     EditTask(item.Id);
                 };
