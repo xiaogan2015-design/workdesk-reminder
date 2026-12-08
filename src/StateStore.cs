@@ -124,6 +124,7 @@ namespace WorkDesk
             var state = Read<WorkState>(path);
             state.Validate();
             LoadTaskImages(state.Tasks);
+            LoadImages(MarkdownExport.MemoImages(state.Memos));
             foreach (var summary in state.Summaries)
             {
                 if (summary.BodyId == null)
@@ -156,13 +157,16 @@ namespace WorkDesk
 
         private void LoadTaskImages(IEnumerable<WorkItem> tasks)
         {
-            foreach (var task in tasks)
-                if (task.Images != null)
-                    foreach (var image in task.Images)
-                    {
-                        image.ImagePath = image.FileId == null ? null : ImagePath(image.FileId);
-                        if (image.FileId == null) SummaryImageCodec.RepairLegacy(image);
-                    }
+            LoadImages(MarkdownExport.TaskImages(tasks));
+        }
+
+        private void LoadImages(IEnumerable<SummaryImage> images)
+        {
+            foreach (var image in images)
+            {
+                image.ImagePath = image.FileId == null ? null : ImagePath(image.FileId);
+                if (image.FileId == null) SummaryImageCodec.RepairLegacy(image);
+            }
         }
 
         private List<WorkItem> ReadArchive(string path)
@@ -207,6 +211,8 @@ namespace WorkDesk
             disk.TaskGroups = groups.Count == 0 ? null : groups;
             foreach (var task in disk.Tasks)
                 if (task.Images != null) task.Images = task.Images.Select(SaveImage).ToList();
+            foreach (var memo in state.Memos.Where(memo => memo.Images != null))
+                disk.SetMemo(memo.WithImages(memo.Images.Select(SaveImage).ToList()));
             disk.ArchiveMonths = SaveArchiveMonths(disk);
             disk.Summaries = disk.Summaries.Select(SaveBody).ToList();
             WriteAtomic(FilePath, FilePath + ".tmp", recovered ? null : FilePath + ".bak", output => Write(output, disk));
@@ -217,6 +223,7 @@ namespace WorkDesk
             foreach (var task in state.Tasks) task.Images = savedTasks[task.Id].Images;
             state.ArchiveMonths = disk.ArchiveMonths;
             state.Summaries = disk.Summaries;
+            foreach (var memo in disk.Memos.Where(memo => memo.Images != null)) state.SetMemo(memo);
             recovered = false;
         }
 
@@ -303,6 +310,8 @@ namespace WorkDesk
             snapshot.Tasks.AddRange(state.ArchivedTasks().Select(task => task.Copy()));
             foreach (var task in snapshot.Tasks)
                 if (task.Images != null) task.Images = task.Images.Select(image => image.ForBackup()).ToList();
+            foreach (var memo in state.Memos.Where(memo => memo.Images != null))
+                snapshot.SetMemo(memo.WithImages(memo.Images.Select(image => image.ForBackup()).ToList()));
             snapshot.ArchiveMonths = null;
             snapshot.Summaries = state.Summaries.Select(summary => new WorkSummary {
                 Weekly = summary.Weekly, Kind = summary.Kind, SpanDays = summary.SpanDays, Period = summary.Period, UpdatedUtc = summary.UpdatedUtc, Text = summary.Text,
@@ -406,6 +415,9 @@ namespace WorkDesk
             foreach (var image in MarkdownExport.TaskImages(check.Tasks.Concat(check.ArchivedTasks())))
                 if (image.FileId != ImageHash(image.ReadPng()))
                     throw new InvalidDataException("迁移后的事项图片校验未通过：" + image.Id);
+            foreach (var image in MarkdownExport.MemoImages(check.Memos))
+                if (image.FileId != ImageHash(image.ReadPng()))
+                    throw new InvalidDataException("迁移后的备忘录图片校验未通过：" + image.Id);
             foreach (var report in check.Summaries)
                 if (report.Images != null)
                     foreach (var image in report.Images)

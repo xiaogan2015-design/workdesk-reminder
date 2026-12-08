@@ -19,7 +19,7 @@ namespace WorkDesk
             RegexOptions.None, TimeSpan.FromSeconds(30));
         private static readonly Regex TaskLine = new Regex(@"^- \[(?<done>[ xX])\] (?<title>.+)$");
         private static readonly Regex ReportHeading = new Regex(@"^#{1,6} (?<type>日报|周报|月报|自定义总结) · (?<date>\d{4}-\d{2}-\d{2})(?: 至 (?<end>\d{4}-\d{2}-\d{2}))?$", RegexOptions.Multiline);
-        private static readonly Regex MemoMetadata = new Regex(@"^<!-- workdesk-memo:([0-9a-f]{32}) ([^ ]+) -->$");
+        private static readonly Regex MemoMetadata = new Regex(@"^<!-- workdesk-memo:([0-9a-f]{32}) ([^ ]+)( images)? -->$");
         private static readonly string[] Quadrants = { "待判断", "重要且紧急", "重要不紧急", "紧急不重要", "不重要不紧急" };
         internal readonly List<WorkItem> Tasks = new List<WorkItem>();
         internal readonly List<WorkSummary> Summaries = new List<WorkSummary>();
@@ -39,10 +39,11 @@ namespace WorkDesk
             return result;
         }
 
-        internal static List<Memo> ReadMemos(string file)
+        internal static List<Memo> ReadMemos(string file, out int missingImages)
         {
             var memos = new List<Memo>();
-            ReadMarkdownFiles(file, (text, _) => {
+            var result = new ContentImport();
+            ReadMarkdownFiles(file, (text, readImage) => {
                 string[] lines = NormalizeMarkdown(text).Split('\n');
                 const string heading = "### 备忘录";
                 const string titled = heading + " · ";
@@ -66,13 +67,17 @@ namespace WorkDesk
                         body++;
                     }
                     if (content.Count == 0) throw new InvalidDataException("备忘录正文格式无效。");
+                    var images = new List<SummaryImage>();
+                    string bodyText = String.Join("\n", content);
+                    if (metadata.Groups[3].Success) bodyText = result.ImportImages(bodyText, readImage, images);
                     memos.Add(new Memo { Id = metadata.Groups[1].Value,
                         Title = titleLine == heading ? "" : titleLine.Substring(titled.Length).Trim(),
-                        Text = String.Join("\n", content), UpdatedUtc = updated.ToUniversalTime() });
+                        Text = bodyText, UpdatedUtc = updated.ToUniversalTime(), Images = images.Count == 0 ? null : images });
                     i = body - 1;
                 }
             });
             if (memos.Count == 0) throw new InvalidDataException("没有找到备忘录。请选择待办笔记导出的备忘录 Markdown 或 ZIP。");
+            missingImages = result.MissingImages;
             return memos;
         }
 

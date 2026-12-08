@@ -234,15 +234,15 @@ namespace WorkDesk
                 Click(window.Element<Button>("MemoNav"));
                 window.Dispatcher.Invoke(DispatcherPriority.ApplicationIdle, new Action(delegate { }));
                 var title = Find<TextBox>(window, "备忘录标题");
-                var body = Find<TextBox>(window, "备忘录正文");
-                Check(title.Text == "" && body.Text == "" && FocusManager.GetFocusedElement(window) == body &&
+                var body = Find<SummaryEditor>(window, "备忘录正文");
+                Check(title.Text == "" && body.ReadMarkdown() == "" && FocusManager.GetFocusedElement(window) == body &&
                     Descendants<TextBlock>(window).Any(label => label.Text == "标题" && label.IsVisible) &&
                     !Descendants<Button>(window).Any(button => button.Content as string == "保存备忘录"),
                     "The memo page starts with a title placeholder and focus in the body, with no save button.");
                 var add = Find<Button>(window, "新建备忘录");
                 Click(add);
                 Check(!store.Load().Memos.Any(), "A blank new memo does not create a record.");
-                body.Text = "第一行\r\n第二行";
+                body.ReplaceMarkdown("第一行\r\n第二行", null);
                 var frame = new DispatcherFrame();
                 var wait = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
                 wait.Tick += delegate { frame.Continue = false; };
@@ -256,10 +256,10 @@ namespace WorkDesk
 
                 Click(add);
                 title.Text = "第二条记录";
-                body.Text = "还没有到自动保存时间";
+                body.ReplaceMarkdown("还没有到自动保存时间", null);
                 Click(Find<Button>(window, "打开备忘录：未命名备忘录"));
                 Check(store.Load().Memos.Single(memo => memo.Title == "第二条记录").Text == "还没有到自动保存时间" &&
-                    body.Text.Replace("\r\n", "\n") == first.Text,
+                    body.ReadMarkdown() == first.Text && !body.CanUndo,
                     "Selecting another memo flushes pending edits before switching.");
                 title.Text = "第一条记录";
                 Click(window.Element<Button>("SettingsNav"));
@@ -271,6 +271,24 @@ namespace WorkDesk
                 Check(Descendants<Button>(window).Select(AutomationProperties.GetName)
                     .Where(name => name.StartsWith("打开备忘录：")).SequenceEqual(new[] { "打开备忘录：第一条记录", "打开备忘录：第二条记录" }),
                     "History opens with the last updated memo first.");
+                var selectedMemo = Find<Button>(window, "打开备忘录：第一条记录");
+                var otherMemo = Find<Button>(window, "打开备忘录：第二条记录");
+                var selectedRow = (Border)((DockPanel)selectedMemo.Parent).Parent;
+                var otherRow = (Border)((DockPanel)otherMemo.Parent).Parent;
+                Check(selectedRow.Background == AppearancePalette.Brush("AccentSoft") && otherRow.Background == Brushes.Transparent &&
+                    selectedMemo.Background == Brushes.Transparent && otherMemo.Background == Brushes.Transparent &&
+                    Find<Button>(window, "删除备忘录：第二条记录").Background == Brushes.Transparent,
+                    "Only the entire selected row has an accent background; unselected rows and row buttons use the list background.");
+                otherMemo.ApplyTemplate();
+                otherMemo.Focus();
+                var historyItem = (Border)otherMemo.Template.FindName("HistoryItem", otherMemo);
+                Check(historyItem.Background == Brushes.Transparent && historyItem.BorderThickness == new Thickness(0) && historyItem.Opacity == 1,
+                    "Focusing a history row leaves its content opaque and does not add an inner border.");
+                Click(otherMemo);
+                Check(AutomationProperties.GetItemStatus(Find<Button>(window, "打开备忘录：第二条记录")) == "已选中" &&
+                    AutomationProperties.GetItemStatus(Find<Button>(window, "打开备忘录：第一条记录")) == "未选中",
+                    "Clicking another history row moves the selection to that row only.");
+                Click(Find<Button>(window, "打开备忘录：第一条记录"));
                 var delete = Find<Button>(window, "删除备忘录：第一条记录");
                 Check(delete.Width == taskDelete.Width && delete.Height == taskDelete.Height && delete.Style == taskDelete.Style &&
                     ((SolidColorBrush)delete.Foreground).Color == ((SolidColorBrush)taskDelete.Foreground).Color,
@@ -286,12 +304,12 @@ namespace WorkDesk
                     Check(store.Load().Memos.Any(memo => memo.Id == first.Id) != confirm,
                         "A memo is removed only when its row deletion is confirmed.");
                 }
-                Check(Find<TextBox>(window, "备忘录正文").Text == "还没有到自动保存时间",
+                Check(Find<SummaryEditor>(window, "备忘录正文").ReadMarkdown() == "还没有到自动保存时间",
                     "Removing the selected memo loads the remaining history record.");
                 window.Width = window.MinWidth;
                 window.Height = window.MinHeight;
                 window.UpdateLayout();
-                body = Find<TextBox>(window, "备忘录正文");
+                body = Find<SummaryEditor>(window, "备忘录正文");
                 var remainingDelete = Find<Button>(window, "删除备忘录：第二条记录");
                 Check(body.ActualWidth >= 200 && body.ActualHeight >= 200 &&
                     remainingDelete.TranslatePoint(new Point(), window).X > body.TranslatePoint(new Point(body.ActualWidth, 0), window).X,
@@ -315,6 +333,37 @@ namespace WorkDesk
                 }
                 window.ImportMemoFile(archive);
                 Check(store.Load().Memos.Count() == 2, "Importing the same memo again skips it without a confirmation dialog.");
+
+                Click(window.Element<Button>("MemoNav"));
+                Click(Find<Button>(window, "新建备忘录"));
+                body = Find<SummaryEditor>(window, "备忘录正文");
+                var sample = BitmapSource.Create(1, 1, 96, 96, PixelFormats.Bgra32, null, new byte[] { 12, 56, 209, 255 }, 4);
+                string imageFile = Path.Combine(store.DataDirectory, "memo-sample.png");
+                File.WriteAllBytes(imageFile, Convert.FromBase64String(SummaryImageCodec.Encode(sample)));
+                body.InsertImageFile(imageFile);
+                frame = new DispatcherFrame();
+                wait.Start();
+                try { Dispatcher.PushFrame(frame); }
+                finally { wait.Stop(); }
+                var memoImage = store.Load().Memos.Single(memo => memo.Images != null);
+                Check(memoImage.Title == "" && memoImage.Text.Trim() == memoImage.Images.Single().Marker,
+                    "An inserted image with no title or text autosaves as its own memo.");
+                Click(window.Element<Button>("SettingsNav"));
+                Click(window.Element<Button>("MemoNav"));
+                body = Find<SummaryEditor>(window, "备忘录正文");
+                var inline = body.Document.Blocks.OfType<Paragraph>().SelectMany(paragraph => paragraph.Inlines.OfType<InlineUIContainer>()).Single();
+                var imageFrame = (Border)inline.Child;
+                var reopenedImage = (BitmapSource)((Image)imageFrame.Child).Source;
+                var pixels = new byte[4];
+                new FormatConvertedBitmap(reopenedImage, PixelFormats.Bgra32, null, 0)
+                    .CopyPixels(new Int32Rect(0, 0, 1, 1), pixels, 4, 0);
+                Check(pixels.SequenceEqual(new byte[] { 12, 56, 209, 255 }), "A reopened memo renders the original image pixels.");
+                ((MenuItem)imageFrame.ContextMenu.Items[1]).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                Check(window.SaveMemo() && store.Load().Memos.Single(memo => memo.Id == memoImage.Id).Images == null,
+                    "Removing an image drops its memo attachment.");
+                body.Undo();
+                Check(window.SaveMemo() && store.Load().Memos.Single(memo => memo.Id == memoImage.Id).Images.Count == 1,
+                    "Undo restores the memo attachment to local storage.");
             }
             finally { window.Close(); }
         }

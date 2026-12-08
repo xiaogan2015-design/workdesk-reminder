@@ -1,9 +1,12 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Media;
 using System.Windows.Threading;
+using Microsoft.Win32;
 
 namespace WorkDesk
 {
@@ -11,7 +14,7 @@ namespace WorkDesk
     {
         private Grid memoLayout;
         private TextBox memoTitle;
-        private TextBox memoBody;
+        private SummaryEditor memoBody;
         private StackPanel memoHistory;
         private ScrollViewer memoHistoryScroll;
         private DispatcherTimer memoSaveTimer;
@@ -39,11 +42,7 @@ namespace WorkDesk
             memoLayout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 190, MaxWidth = 340 });
 
             memoTitle = new TextBox { VerticalContentAlignment = VerticalAlignment.Center };
-            memoBody = new TextBox {
-                AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, VerticalContentAlignment = VerticalAlignment.Top,
-                VerticalScrollBarVisibility = ScrollBarVisibility.Auto
-            };
-            Ui.UseEditorFont(memoBody);
+            memoBody = new SummaryEditor(null, Banner) { Style = Ui.Style("SummarySurface"), MinHeight = 0 };
             AutomationProperties.SetName(memoTitle, "备忘录标题");
             AutomationProperties.SetName(memoBody, "备忘录正文");
             var titleRow = new Grid { Margin = new Thickness(0, 0, 0, 10) };
@@ -59,14 +58,30 @@ namespace WorkDesk
             };
             memoBody.TextChanged += delegate { QueueMemoSave(); };
             var editor = new DockPanel();
-            DockPanel.SetDock(titleRow, Dock.Top);
-            editor.Children.Add(titleRow);
-            editor.Children.Add(memoBody);
+            var tools = new DockPanel { Margin = new Thickness(0, 0, 0, 10) };
+            var insert = Ui.Button("插入图片", delegate {
+                var dialog = new OpenFileDialog { Title = "插入图片", Filter = "图片文件|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff" };
+                if (dialog.ShowDialog(this) == true) memoBody.InsertImageFile(dialog.FileName);
+            }, "Quiet");
+            insert.Margin = new Thickness(8, 0, 0, 0);
+            DockPanel.SetDock(insert, Dock.Right);
+            tools.Children.Add(insert);
+            titleRow.Margin = new Thickness(0);
+            tools.Children.Add(titleRow);
+            DockPanel.SetDock(tools, Dock.Top);
+            editor.Children.Add(tools);
+            var paper = new Border { Style = Ui.Style("SummaryPaper"), Child = memoBody };
+            paper.SetResourceReference(Border.BackgroundProperty, "FieldSurface");
+            editor.Children.Add(paper);
             memoLayout.Children.Add(Ui.Card(editor));
 
             var history = new DockPanel();
             var header = new DockPanel { Margin = new Thickness(0, 0, 0, 10) };
-            var add = Ui.Button("＋ 新建", delegate { if (SaveMemo()) LoadMemo(null); });
+            var add = Ui.Button("＋ 新建", delegate {
+                if (!SaveMemo()) return;
+                LoadMemo(null);
+                memoHistoryScroll.ScrollToTop();
+            });
             AutomationProperties.SetName(add, "新建备忘录");
             DockPanel.SetDock(add, Dock.Right);
             header.Children.Add(add);
@@ -99,13 +114,14 @@ namespace WorkDesk
             loadingMemo = true;
             editingMemo = memo;
             memoTitle.Text = memo == null ? "" : memo.Title;
-            memoBody.Text = memo == null ? "" : memo.Text;
+            memoBody.ReplaceMarkdown(memo == null ? "" : memo.Text, memo == null ? null : memo.Images);
+            memoBody.IsUndoEnabled = false;
+            memoBody.IsUndoEnabled = true;
             loadingMemo = false;
             RefreshMemoHistory();
             var body = memoBody;
             Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(delegate {
                 if (page != DeskPage.Memo || !ReferenceEquals(body, memoBody) || !ReferenceEquals(memo, editingMemo)) return;
-                body.CaretIndex = body.Text.Length;
                 body.Focus();
             }));
         }
@@ -122,12 +138,15 @@ namespace WorkDesk
             if (page != DeskPage.Memo) return true;
             memoSaveTimer.Stop();
             string title = memoTitle.Text.Replace('\r', ' ').Replace('\n', ' ').Trim();
-            string text = memoBody.Text.Replace("\r\n", "\n").Replace('\r', '\n');
+            var images = new List<SummaryImage>();
+            string text = memoBody.ReadMarkdown(images);
             if (editingMemo == null ? title.Length == 0 && String.IsNullOrWhiteSpace(text) :
-                editingMemo.Title == title && editingMemo.Text == text) return true;
+                editingMemo.Title == title && editingMemo.Text == text &&
+                (editingMemo.Images ?? Enumerable.Empty<SummaryImage>()).Select(image => image.Id)
+                    .SequenceEqual(images.Select(image => image.Id))) return true;
 
             var memo = new Memo { Id = editingMemo == null ? Guid.NewGuid().ToString("N") : editingMemo.Id,
-                Title = title, Text = text, UpdatedUtc = DateTime.UtcNow };
+                Title = title, Text = text, UpdatedUtc = DateTime.UtcNow, Images = images.Count == 0 ? null : images };
             var next = state.Copy();
             next.SetMemo(memo);
             if (!Commit(next, true))
@@ -140,7 +159,6 @@ namespace WorkDesk
             memoSaveFailed = false;
             editingMemo = memo;
             RefreshMemoHistory();
-            memoHistoryScroll.ScrollToTop();
             return true;
         }
 
@@ -150,12 +168,12 @@ namespace WorkDesk
             foreach (var memo in state.Memos.OrderByDescending(item => item.UpdatedUtc))
             {
                 bool selected = editingMemo != null && editingMemo.Id == memo.Id;
-                var row = Ui.Card(null);
-                row.Margin = new Thickness(0, 0, 0, 8);
-                row.Padding = new Thickness(0, 0, 5, 0);
+                var row = new Border { Background = Brushes.Transparent, CornerRadius = new CornerRadius(8),
+                    Margin = new Thickness(0, 0, 0, 8), Padding = new Thickness(0, 0, 5, 0) };
                 if (selected) row.SetResourceReference(Border.BackgroundProperty, "AccentSoft");
                 var panel = new DockPanel();
                 var delete = RowDeleteButton("删除备忘录：" + memo.DisplayTitle, delegate { DeleteMemo(memo); });
+                delete.Background = Brushes.Transparent;
                 DockPanel.SetDock(delete, Dock.Right);
                 panel.Children.Add(delete);
 
@@ -168,13 +186,11 @@ namespace WorkDesk
                 var open = Ui.Button(memo.DisplayTitle, delegate {
                     if (selected || !SaveMemo()) return;
                     LoadMemo(state.Memos.Single(item => item.Id == memo.Id));
-                }, "Quiet");
+                }, "MemoHistoryItem");
                 open.Content = label;
                 AutomationProperties.SetName(open, "打开备忘录：" + memo.DisplayTitle);
                 AutomationProperties.SetItemStatus(open, selected ? "已选中" : "未选中");
                 open.ToolTip = memo.DisplayTitle;
-                open.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-                open.Padding = new Thickness(10, 7, 4, 7);
                 panel.Children.Add(open);
                 row.Child = panel;
                 memoHistory.Children.Add(row);
