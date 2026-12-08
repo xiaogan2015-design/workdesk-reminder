@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using System.Linq;
 using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
@@ -95,7 +96,7 @@ namespace WorkDesk
             content.Children.Add(Ui.FormGroup(automatic));
             var transfer = new StackPanel();
             transfer.Children.Add(Ui.Text("换机数据打包", "SectionTitle"));
-            var transferHint = Ui.Text("把当前设置、事项、归档、工作总结和图片打成一个 ZIP。新电脑安装相同或更新版本后，可在这里从 ZIP 完整恢复。", "Hint");
+            var transferHint = Ui.Text("把当前设置、事项、归档、备忘录、工作总结和图片打成一个 ZIP。新电脑安装相同或更新版本后，可在这里从 ZIP 完整恢复。", "Hint");
             transferHint.TextWrapping = TextWrapping.Wrap;
             transferHint.Margin = new Thickness(0, 6, 0, 10);
             transfer.Children.Add(transferHint);
@@ -140,14 +141,15 @@ namespace WorkDesk
         internal void RestoreTransferPackage(string file)
         {
             if (automaticBackupRunning) { Banner("正在自动备份，请等备份完成后再恢复。"); return; }
-            if (!CanLeaveSummary()) return;
+            if (!CanLeaveEditor()) return;
             bool dataRestored = false;
             try
             {
                 bool startup;
                 var restored = StateStore.ReadTransferPackage(file, out startup);
                 var message = "将用换机包替换当前数据目录中的设置和记录。\n" +
-                    "待恢复：事项 " + restored.Tasks.Count + " 项（含归档），工作总结 " + restored.Summaries.Count + " 篇。\n" +
+                    "待恢复：事项 " + restored.Tasks.Count + " 项（含归档），备忘录 " + restored.Memos.Count() +
+                    " 条，工作总结 " + restored.Summaries.Count + " 篇。\n" +
                     "当前数据会由保存流程留作上一份备份。";
                 if (new DeskPrompt(this, "确认恢复换机数据", message, null, "替换并恢复").ShowDialog() != true) return;
                 if (!Commit(restored)) return;

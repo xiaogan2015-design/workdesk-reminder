@@ -31,6 +31,8 @@ namespace WorkDesk
                 Check(RenderOptions.ProcessRenderMode == System.Windows.Interop.RenderMode.SoftwareOnly,
                     "WorkDesk uses software rendering.");
                 if (args.Contains("--groups")) CheckTaskGroupVisuals(store);
+                else if (args.Contains("--memos")) CheckMemoPage(store);
+                else if (args.Contains("--appearance")) CheckWorkspaceAppearance(store);
                 else if (args.Contains("--subtasks"))
                 {
                     CheckSubtasks(store);
@@ -84,8 +86,8 @@ namespace WorkDesk
             Check(window.Title == "待办笔记 · WorkDesk" && Descendants<TextBlock>(window).Any(block => block.Text == "待办笔记"),
                 "The window title and sidebar show the current app name.");
             var sidebar = window.Element<Border>("Sidebar");
-            Check(Descendants<Button>(sidebar).Select(AutomationProperties.GetName).SequenceEqual(new[] { "工作台", "工作规划", "工作总结", "事项归档", "设置" }),
-                "The sidebar places the archive immediately above Settings.");
+            Check(Descendants<Button>(sidebar).Select(AutomationProperties.GetName).SequenceEqual(new[] { "工作台", "工作规划", "备忘录", "工作总结", "事项归档", "设置" }),
+                "The sidebar places Memos between Planning and Reports.");
             var add = window.Element<Button>("NewTask");
             var rows = window.Element<ItemsControl>("TaskRows");
             Check(window.Element<TextBlock>("PendingCount").Text == "0", "An empty dashboard starts at zero.");
@@ -214,6 +216,107 @@ namespace WorkDesk
             CheckTaskGroups(store);
             CheckSubtasks(store);
             CheckTaskDrops(store);
+            CheckMemoPage(store);
+        }
+
+        private static void CheckMemoPage(StateStore store)
+        {
+            var seed = new WorkState();
+            var task = new WorkItem { Title = "参照事项" };
+            seed.Tasks.Add(task);
+            store.Save(seed);
+            var window = new MainWindow(store, store.Load());
+            window.Show();
+            try
+            {
+                var taskDelete = Find<Button>(window.Element<ItemsControl>("TaskRows"), "删除事项：" + task.Title);
+                window.Activate();
+                Click(window.Element<Button>("MemoNav"));
+                window.Dispatcher.Invoke(DispatcherPriority.ApplicationIdle, new Action(delegate { }));
+                var title = Find<TextBox>(window, "备忘录标题");
+                var body = Find<TextBox>(window, "备忘录正文");
+                Check(title.Text == "" && body.Text == "" && FocusManager.GetFocusedElement(window) == body &&
+                    Descendants<TextBlock>(window).Any(label => label.Text == "标题" && label.IsVisible) &&
+                    !Descendants<Button>(window).Any(button => button.Content as string == "保存备忘录"),
+                    "The memo page starts with a title placeholder and focus in the body, with no save button.");
+                var add = Find<Button>(window, "新建备忘录");
+                Click(add);
+                Check(!store.Load().Memos.Any(), "A blank new memo does not create a record.");
+                body.Text = "第一行\r\n第二行";
+                var frame = new DispatcherFrame();
+                var wait = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+                wait.Tick += delegate { frame.Continue = false; };
+                wait.Start();
+                try { Dispatcher.PushFrame(frame); }
+                finally { wait.Stop(); }
+                var first = store.Load().Memos.Single();
+                Check(first.Title == "" && first.Text == "第一行\n第二行" &&
+                    Find<Button>(window, "打开备忘录：未命名备忘录").IsVisible,
+                    "Typing in the body automatically saves an untitled memo and adds it to history.");
+
+                Click(add);
+                title.Text = "第二条记录";
+                body.Text = "还没有到自动保存时间";
+                Click(Find<Button>(window, "打开备忘录：未命名备忘录"));
+                Check(store.Load().Memos.Single(memo => memo.Title == "第二条记录").Text == "还没有到自动保存时间" &&
+                    body.Text.Replace("\r\n", "\n") == first.Text,
+                    "Selecting another memo flushes pending edits before switching.");
+                title.Text = "第一条记录";
+                Click(window.Element<Button>("SettingsNav"));
+                Check(store.Load().Memos.Count() == 2 && store.Load().Memos.Single(memo => memo.Id == first.Id).Title == "第一条记录" &&
+                    Descendants<Button>(window).Any(button => button.Content as string == "导入备忘录") &&
+                    Descendants<Button>(window).Any(button => button.Content as string == "导出备忘录"),
+                    "Navigation persists edits to the same memo and Settings exposes both transfer actions.");
+                Click(window.Element<Button>("MemoNav"));
+                Check(Descendants<Button>(window).Select(AutomationProperties.GetName)
+                    .Where(name => name.StartsWith("打开备忘录：")).SequenceEqual(new[] { "打开备忘录：第一条记录", "打开备忘录：第二条记录" }),
+                    "History opens with the last updated memo first.");
+                var delete = Find<Button>(window, "删除备忘录：第一条记录");
+                Check(delete.Width == taskDelete.Width && delete.Height == taskDelete.Height && delete.Style == taskDelete.Style &&
+                    ((SolidColorBrush)delete.Foreground).Color == ((SolidColorBrush)taskDelete.Foreground).Color,
+                    "Memo row deletion uses the same size, style and burgundy color as task deletion.");
+                foreach (bool confirm in new[] { false, true })
+                {
+                    window.Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(delegate {
+                        var dialog = Application.Current.Windows.OfType<DeskPrompt>().Single(item => item.IsVisible);
+                        if (!confirm) dialog.Close();
+                        else Click(Descendants<Button>(dialog).Single(button => button.Content as string == "删除备忘录"));
+                    }));
+                    Click(delete);
+                    Check(store.Load().Memos.Any(memo => memo.Id == first.Id) != confirm,
+                        "A memo is removed only when its row deletion is confirmed.");
+                }
+                Check(Find<TextBox>(window, "备忘录正文").Text == "还没有到自动保存时间",
+                    "Removing the selected memo loads the remaining history record.");
+                window.Width = window.MinWidth;
+                window.Height = window.MinHeight;
+                window.UpdateLayout();
+                body = Find<TextBox>(window, "备忘录正文");
+                var remainingDelete = Find<Button>(window, "删除备忘录：第二条记录");
+                Check(body.ActualWidth >= 200 && body.ActualHeight >= 200 &&
+                    remainingDelete.TranslatePoint(new Point(), window).X > body.TranslatePoint(new Point(body.ActualWidth, 0), window).X,
+                    "At minimum width the editor and the history row action fit in adjacent columns.");
+
+                Click(window.Element<Button>("SettingsNav"));
+                string archive = Path.Combine(store.DataDirectory, "memo-import.md");
+                MarkdownExport.Write(store, archive, MarkdownExport.Memos(new[] {
+                    new Memo { Id = first.Id, Title = "导入备忘录样例", Text = "来自 Markdown", UpdatedUtc = DateTime.UtcNow }
+                }));
+                foreach (bool confirm in new[] { false, true })
+                {
+                    window.Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(delegate {
+                        var dialog = Application.Current.Windows.Cast<Window>().Single(item => item.Title == "确认导入备忘录");
+                        if (!confirm) dialog.Close();
+                        else Click(Descendants<Button>(dialog).Single(button => button.Content as string == "确认导入"));
+                    }));
+                    window.ImportMemoFile(archive);
+                    Check(store.Load().Memos.Any(memo => memo.Id == first.Id && memo.Text == "来自 Markdown") == confirm,
+                        "The memo import preview commits the exported note only after confirmation.");
+                }
+                window.ImportMemoFile(archive);
+                Check(store.Load().Memos.Count() == 2, "Importing the same memo again skips it without a confirmation dialog.");
+            }
+            finally { window.Close(); }
         }
 
         private static void CheckTaskDrops(StateStore store)
@@ -943,8 +1046,9 @@ namespace WorkDesk
                             actions.All(action => action.Style == actions[0].Style && action.HorizontalAlignment == actions[0].HorizontalAlignment),
                             "The three workbench cards and their actions match in every palette and layout.");
                         Check(nav.Children.IndexOf(window.Element<Button>("PlanningNav")) == 1 &&
-                            nav.Children.IndexOf(window.Element<Button>("SummaryNav")) == 2,
-                            "Work planning comes before work summaries in every layout.");
+                            nav.Children.IndexOf(window.Element<Button>("MemoNav")) == 2 &&
+                            nav.Children.IndexOf(window.Element<Button>("SummaryNav")) == 3,
+                            "Memos sits between Work Planning and Reports in each layout.");
                         Check((int)saved.Palette == palette && (int)saved.Layout == layout && saved.EditorSize == 26 &&
                             AppearancePalette.Brush("Accent").Color == (Color)ColorConverter.ConvertFromString(colors[palette]) &&
                             Grid.GetRow(sidebar) == (top ? 0 : 1) && (heading.Visibility == Visibility.Visible) == compact,

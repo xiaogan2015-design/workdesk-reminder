@@ -24,7 +24,7 @@ namespace WorkDesk
             }
         }
         private const string DefaultFontChoice = "系统默认字体";
-        private enum DeskPage { Desk, Archive, Summary, Settings, Help, Planning }
+        private enum DeskPage { Desk, Archive, Summary, Settings, Help, Planning, Memo }
         private static readonly string[] Weekdays = { "星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六" };
         private DeskPage page;
         private StackPanel archiveRows;
@@ -55,16 +55,19 @@ namespace WorkDesk
             var archive = Element<Button>("ArchiveNav");
             var summary = Element<Button>("SummaryNav");
             var planning = Element<Button>("PlanningNav");
+            var memo = Element<Button>("MemoNav");
             var settings = Element<Button>("SettingsNav");
             AutomationProperties.SetName(desk, "工作台");
             AutomationProperties.SetName(archive, "事项归档");
             AutomationProperties.SetName(summary, "工作总结");
             AutomationProperties.SetName(planning, "工作规划");
+            AutomationProperties.SetName(memo, "备忘录");
             AutomationProperties.SetName(settings, "设置");
             desk.Click += delegate { OpenWorkbench(false); };
             archive.Click += delegate { OpenArchive(); };
             summary.Click += delegate { if (page != DeskPage.Summary) OpenSummary(DateTime.Today, FirstEnabledSummaryKind()); };
             planning.Click += delegate { OpenPlanning(); };
+            memo.Click += delegate { OpenMemos(); };
             settings.Click += delegate { OpenSettings(); };
             Element<Button>("HelpButton").Click += delegate { OpenHelp(); };
             Element<Button>("TodaySummary").Click += delegate { OpenSummary(DateTime.Today, false); };
@@ -92,10 +95,14 @@ namespace WorkDesk
                 if (!ReferenceEquals(e.OriginalSource, pageScroll) || e.ViewportHeightChange == 0) return;
                 SizeTaskList();
                 if (page == DeskPage.Summary) SizeSummaryLayout();
+                if (page == DeskPage.Memo) SizeMemoLayout();
             };
             pageScroll.PreviewMouseWheel += delegate(object sender, MouseWheelEventArgs e) { ContinueScrollAtEdge(pageScroll, e); };
             Element<ItemsControl>("TaskRows").LayoutUpdated += delegate { SizeTaskList(); };
-            Element<DockPanel>("PageHeader").SizeChanged += delegate { if (page == DeskPage.Summary) SizeSummaryLayout(); };
+            Element<DockPanel>("PageHeader").SizeChanged += delegate {
+                if (page == DeskPage.Summary) SizeSummaryLayout();
+                if (page == DeskPage.Memo) SizeMemoLayout();
+            };
         }
 
         private void SizeTaskList()
@@ -157,7 +164,7 @@ namespace WorkDesk
 
         internal bool OpenWorkbench(bool pending)
         {
-            if (taskEditor != null || !CanLeaveSummary()) return false;
+            if (taskEditor != null || !CanLeaveEditor()) return false;
             if (pending) filter = TaskFilter.Pending;
             if (page != DeskPage.Desk) SetPage(DeskPage.Desk, "工作台", null);
             RefreshDashboard();
@@ -190,7 +197,7 @@ namespace WorkDesk
                     throw new System.IO.InvalidDataException("总结正文无效。");
             }
             catch (Exception ex) { Banner("无法读取这篇总结：" + ex.Message); return false; }
-            if (!CanLeaveSummary()) return false;
+            if (!CanLeaveEditor()) return false;
             if (page != DeskPage.Summary || !keepCalendar) calendarMonth = new DateTime(date.Year, date.Month, 1);
             summaryDate = period;
             summaryAnchor = date.Date;
@@ -202,7 +209,7 @@ namespace WorkDesk
 
         private void OpenArchive()
         {
-            if (page == DeskPage.Archive || !CanLeaveSummary()) return;
+            if (page == DeskPage.Archive || !CanLeaveEditor()) return;
             var content = new StackPanel();
             var header = new DockPanel { Margin = new Thickness(0, 0, 0, 13) };
             var settings = Ui.Button("归档设置", delegate { OpenSettings(true); });
@@ -274,7 +281,7 @@ namespace WorkDesk
 
         private void OpenSettings(bool showArchiveSettings = false)
         {
-            if (page == DeskPage.Settings || !CanLeaveSummary()) return;
+            if (page == DeskPage.Settings || !CanLeaveEditor()) return;
             SetPage(DeskPage.Settings, "设置", BuildSettingsPage());
             if (showArchiveSettings)
             {
@@ -293,6 +300,7 @@ namespace WorkDesk
             Element<Button>("ArchiveNav").Style = Ui.Style(next == DeskPage.Archive ? "ActiveNav" : "Nav");
             Element<Button>("SummaryNav").Style = Ui.Style(next == DeskPage.Summary ? "ActiveNav" : "Nav");
             Element<Button>("PlanningNav").Style = Ui.Style(next == DeskPage.Planning ? "ActiveNav" : "Nav");
+            Element<Button>("MemoNav").Style = Ui.Style(next == DeskPage.Memo ? "ActiveNav" : "Nav");
             Element<Button>("SettingsNav").Style = Ui.Style(next == DeskPage.Settings ? "ActiveNav" : "Nav");
             Element<Button>("HelpButton").Style = next == DeskPage.Help ? Ui.Style("Quiet") : (Style)TryFindResource(typeof(Button));
             Element<StackPanel>("Dashboard").Visibility = next == DeskPage.Desk ? Visibility.Visible : Visibility.Collapsed;
@@ -302,6 +310,7 @@ namespace WorkDesk
             Element<ScrollViewer>("PageScroll").ScrollToTop();
             if (!store.Recovered) Banner("");
             if (next == DeskPage.Summary) SizeSummaryLayout();
+            if (next == DeskPage.Memo) SizeMemoLayout();
         }
 
         private void SetSummaryFullScreen(bool active)
@@ -350,8 +359,9 @@ namespace WorkDesk
             get { return page == DeskPage.Summary && summaryInput.ReadMarkdown() != savedSummary; }
         }
 
-        internal bool CanLeaveSummary()
+        internal bool CanLeaveEditor()
         {
+            if (page == DeskPage.Memo) return SaveMemo();
             if (!HasUnsavedSummary) return true;
             var dialog = new SummaryLeaveDialog(this);
             if (dialog.ShowDialog() != true) return false;

@@ -57,8 +57,14 @@ namespace WorkDesk
             exportTasks.Margin = new Thickness(0, 0, 8, 6);
             imports.Children.Add(exportTasks);
             var exportSummaries = Ui.Button("导出工作总结", delegate { ExportContentRange(false); });
-            exportSummaries.Margin = new Thickness(0, 0, 0, 6);
+            exportSummaries.Margin = new Thickness(0, 0, 8, 6);
             imports.Children.Add(exportSummaries);
+            var importMemos = Ui.Button("导入备忘录", delegate { SelectMemoImportFile(); });
+            importMemos.Margin = new Thickness(0, 0, 8, 6);
+            imports.Children.Add(importMemos);
+            var exportMemos = Ui.Button("导出备忘录", delegate { ExportMemos(); });
+            exportMemos.Margin = new Thickness(0, 0, 0, 6);
+            imports.Children.Add(exportMemos);
             panel.Children.Add(imports);
             panel.Children.Add(Ui.Text("支持 Markdown 和 ZIP，自动识别内嵌图片及同目录的相对图片路径。重复记录跳过，导入前可查看数量。", "Hint"));
             return Ui.Card(panel);
@@ -151,9 +157,50 @@ namespace WorkDesk
             if (dialog.ShowDialog(this) == true) ImportContentFile(dialog.FileName, tasks);
         }
 
+        private void SelectMemoImportFile()
+        {
+            var dialog = new OpenFileDialog {
+                Title = "导入备忘录",
+                Filter = "Markdown 或 ZIP (*.md;*.zip)|*.md;*.zip|Markdown (*.md)|*.md|ZIP (*.zip)|*.zip"
+            };
+            if (dialog.ShowDialog(this) == true) ImportMemoFile(dialog.FileName);
+        }
+
+        internal void ImportMemoFile(string file)
+        {
+            if (!CanLeaveEditor()) return;
+            try
+            {
+                var memos = ContentImport.ReadMemos(file);
+                var beforePreview = state;
+                int added;
+                var next = ContentImport.MergeMemos(beforePreview, memos, out added);
+                if (added == 0) { Banner(MemoImportMessage(memos.Count, added)); return; }
+                if (!ConfirmContentImport("确认导入备忘录", MemoImportMessage(memos.Count, added))) return;
+                if (!ReferenceEquals(beforePreview, state)) next = ContentImport.MergeMemos(state, memos, out added);
+                if (added != 0 && !Commit(next)) return;
+                if (page == DeskPage.Memo) RefreshMemoHistory();
+                Banner("导入完成。" + MemoImportMessage(memos.Count, added));
+            }
+            catch (Exception ex) { Banner("导入失败：" + ex.Message); }
+        }
+
+        private static string MemoImportMessage(int total, int added)
+        {
+            return "新增 " + added + " 条备忘录，重复跳过 " + (total - added) + " 条。";
+        }
+
+        private void ExportMemos()
+        {
+            if (!state.Memos.Any()) { Banner("没有可导出的备忘录。"); return; }
+            ExportFile("备忘录-" + WorkState.PeriodKey(DateTime.Today, false),
+                "Markdown (*.md)|*.md|Markdown 压缩包 (*.zip)|*.zip",
+                dialog => MarkdownExport.WriteWithImages(store, dialog.FileName, MarkdownExport.Memos(state.Memos), new SummaryImage[0]));
+        }
+
         internal void ImportContentFile(string file, bool tasks)
         {
-            if (!CanLeaveSummary()) return;
+            if (!CanLeaveEditor()) return;
             try
             {
                 var imported = ContentImport.Read(file, tasks);
@@ -163,30 +210,35 @@ namespace WorkDesk
                 if (imported.FocusSkipped > 0) message += "\n今日重点已满，另有 " + imported.FocusSkipped + " 项仅导入事项。";
                 if (imported.DetachedSubtasks > 0) message += "\n有 " + imported.DetachedSubtasks + " 项无法关联父事项，将作为普通事项导入。";
                 if (imported.Added == 0) { Banner("没有可新增的记录。" + message); return; }
-                var preview = new Window {
-                    Owner = this, Title = tasks ? "确认导入事项" : "确认导入工作总结", Width = 470,
-                    SizeToContent = SizeToContent.Height, ResizeMode = ResizeMode.NoResize,
-                    WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false,
-                    FontFamily = FontFamily, Foreground = Foreground, Background = Background, Icon = Icon
-                };
-                var panel = new StackPanel();
-                panel.Children.Add(Ui.Text(preview.Title, "SectionTitle"));
-                var body = Ui.Text(message);
-                body.TextWrapping = TextWrapping.Wrap;
-                body.Margin = new Thickness(0, 12, 0, 16);
-                panel.Children.Add(body);
-                var buttons = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right };
-                buttons.Children.Add(new Button { Content = "取消", IsCancel = true, Margin = new Thickness(0, 0, 8, 0) });
-                buttons.Children.Add(Ui.Button("确认导入", delegate { preview.DialogResult = true; }, "Primary"));
-                panel.Children.Add(buttons);
-                var card = Ui.Card(panel);
-                card.Margin = new Thickness(12);
-                preview.Content = card;
-                if (preview.ShowDialog() != true || !Commit(next)) return;
+                if (!ConfirmContentImport(tasks ? "确认导入事项" : "确认导入工作总结", message) || !Commit(next)) return;
                 RefreshTaskViews();
                 Banner("导入完成。" + message);
             }
             catch (Exception ex) { Banner("导入失败：" + ex.Message); }
+        }
+
+        private bool ConfirmContentImport(string title, string message)
+        {
+            var preview = new Window {
+                Owner = this, Title = title, Width = 470,
+                SizeToContent = SizeToContent.Height, ResizeMode = ResizeMode.NoResize,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false,
+                FontFamily = FontFamily, Foreground = Foreground, Background = Background, Icon = Icon
+            };
+            var panel = new StackPanel();
+            panel.Children.Add(Ui.Text(title, "SectionTitle"));
+            var body = Ui.Text(message);
+            body.TextWrapping = TextWrapping.Wrap;
+            body.Margin = new Thickness(0, 12, 0, 16);
+            panel.Children.Add(body);
+            var buttons = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right };
+            buttons.Children.Add(new Button { Content = "取消", IsCancel = true, Margin = new Thickness(0, 0, 8, 0) });
+            buttons.Children.Add(Ui.Button("确认导入", delegate { preview.DialogResult = true; }, "Primary"));
+            panel.Children.Add(buttons);
+            var card = Ui.Card(panel);
+            card.Margin = new Thickness(12);
+            preview.Content = card;
+            return preview.ShowDialog() == true;
         }
     }
 }

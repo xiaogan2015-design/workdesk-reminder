@@ -75,12 +75,35 @@ namespace WorkDesk
         public static string Archive(WorkState state, DateTimeOffset now)
         {
             var output = new StringBuilder("# 待办笔记备份\n\n导出日期：");
-            output.Append(WorkState.PeriodKey(now.Date, false)).Append("\n\n## 事项清单\n\n");
+            output.Append(WorkState.PeriodKey(now.Date, false)).Append("\n\n");
+            if (state.Memos.Any()) AppendMemos(output, state.Memos);
+            output.Append("## 事项清单\n\n");
             AppendPlan(output, state, now, "###");
             output.Append("## 工作总结\n\n");
             AppendSummaries(output, state.Summaries.OrderBy(s => s.EffectiveKind).ThenByDescending(s => s.Period), "###");
             if (state.Summaries.Count == 0) output.Append("暂无总结。\n");
             return output.ToString();
+        }
+
+        internal static string Memos(IEnumerable<Memo> memos)
+        {
+            var output = new StringBuilder();
+            AppendMemos(output, memos);
+            return output.ToString();
+        }
+
+        private static void AppendMemos(StringBuilder output, IEnumerable<Memo> memos)
+        {
+            output.Append("## 备忘录\n\n");
+            foreach (var memo in memos.OrderByDescending(item => item.UpdatedUtc))
+            {
+                output.Append("### 备忘录");
+                if (!String.IsNullOrEmpty(memo.Title)) output.Append(" · ").Append(memo.Title);
+                output.Append("\n<!-- workdesk-memo:").Append(memo.Id).Append(' ')
+                    .Append(memo.UpdatedUtc.ToUniversalTime().ToString("o", CultureInfo.InvariantCulture)).Append(" -->\n\n");
+                foreach (string line in Normalize(memo.Text).Split('\n')) output.Append("> ").Append(line).Append('\n');
+                output.Append('\n');
+            }
         }
 
         public static void WriteSummaries(StateStore store, string file, WorkSummary[] reports, bool separateImages = false)

@@ -162,21 +162,24 @@ namespace WorkDesk
         {
             if (exiting) return;
             e.Cancel = true;
+            if (!window.SaveMemo()) return;
             window.Hide();
         }
 
         private void SessionEnding(object sender, SessionEndingCancelEventArgs e)
         {
+            if (!window.SaveMemo()) { e.Cancel = true; return; }
             exiting = true;
         }
 
         internal void Exit()
         {
             if (exiting) return;
+            if (!window.SaveMemo()) return;
             if (window.HasUnsavedSummary)
             {
                 window.ShowWorkspace();
-                if (!window.CanLeaveSummary()) return;
+                if (!window.CanLeaveEditor()) return;
             }
             exiting = true;
             app.Shutdown();

@@ -13,6 +13,18 @@ namespace WorkDesk
     internal enum TaskDrop { Before, Inside, After }
 
     [DataContract]
+    internal sealed class Memo
+    {
+        internal const string Untitled = "未命名备忘录";
+        [DataMember] public string Id;
+        [DataMember] public string Title;
+        [DataMember] public string Text;
+        [DataMember] public DateTime UpdatedUtc;
+
+        internal string DisplayTitle { get { return String.IsNullOrEmpty(Title) ? Untitled : Title; } }
+    }
+
+    [DataContract]
     internal sealed class WorkItem
     {
         internal const int MaxGroupNameLength = 32;
@@ -278,6 +290,7 @@ namespace WorkDesk
         [DataMember] public List<WorkItem> Tasks = new List<WorkItem>();
         [DataMember(EmitDefaultValue = false)] internal List<string> TaskGroups;
         [DataMember] public List<WorkSummary> Summaries = new List<WorkSummary>();
+        [DataMember(Name = "Memos", EmitDefaultValue = false)] private List<Memo> memos;
         [DataMember] public ReminderSettings Settings = new ReminderSettings();
         [DataMember] public AppearanceSettings Appearance = new AppearanceSettings();
         [DataMember(EmitDefaultValue = false)] public ArchiveSettings Archiving = new ArchiveSettings();
@@ -596,12 +609,30 @@ namespace WorkDesk
             if (batch.Custom) LastCustomReminder = ReportKey(batch.Day, ReportKind.Custom);
         }
 
+        internal IEnumerable<Memo> Memos { get { return memos ?? Enumerable.Empty<Memo>(); } }
+
+        internal void SetMemo(Memo memo)
+        {
+            if (memos == null) memos = new List<Memo>();
+            int index = memos.FindIndex(item => item.Id == memo.Id);
+            if (index < 0) memos.Add(memo);
+            else memos[index] = memo;
+        }
+
+        internal void RemoveMemo(string id)
+        {
+            if (memos == null) return;
+            memos.RemoveAll(memo => memo.Id == id);
+            if (memos.Count == 0) memos = null;
+        }
+
         public WorkState Copy(bool copyTasks = true)
         {
             var copy = (WorkState)MemberwiseClone();
             copy.Tasks = copyTasks ? Tasks.Select(t => t.Copy()).ToList() : new List<WorkItem>(Tasks);
             if (TaskGroups != null) copy.TaskGroups = new List<string>(TaskGroups);
             copy.Summaries = new List<WorkSummary>(Summaries);
+            if (memos != null) copy.memos = new List<Memo>(memos);
             if (ArchiveMonths != null) copy.ArchiveMonths = new List<ArchiveMonth>(ArchiveMonths);
             return copy;
         }
@@ -630,6 +661,15 @@ namespace WorkDesk
 
             if (Backup != null && !Backup.IsValid) Backup = null;
             ValidateTasks(Tasks);
+            var memoIds = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var memo in Memos)
+            {
+                Guid id;
+                if (memo == null || !Guid.TryParseExact(memo.Id, "N", out id) || id.ToString("N") != memo.Id || !memoIds.Add(memo.Id) ||
+                    memo.Title == null || memo.Title.IndexOfAny(new[] { '\r', '\n' }) >= 0 || memo.Text == null ||
+                    memo.UpdatedUtc == default(DateTime))
+                    throw new InvalidDataException("Invalid WorkDesk memo.");
+            }
             var tasksById = Tasks.ToDictionary(task => task.Id);
             foreach (var task in Tasks.Where(item => item.ParentId != null))
             {

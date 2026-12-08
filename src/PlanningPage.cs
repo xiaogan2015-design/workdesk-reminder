@@ -29,7 +29,7 @@ namespace WorkDesk
 
         private void OpenPlanning()
         {
-            if (taskEditor != null || !CanLeaveSummary()) return;
+            if (taskEditor != null || !CanLeaveEditor()) return;
             if (page != DeskPage.Planning)
             {
                 planningBody = new StackPanel();

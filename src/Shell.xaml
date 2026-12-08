@@ -22,6 +22,7 @@
             <WrapPanel x:Name="NavigationItems" Orientation="Vertical">
                 <Button x:Name="DeskNav" Style="{StaticResource ActiveNav}"><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE80F;" FontFamily="Segoe MDL2 Assets" VerticalAlignment="Center"/><TextBlock Text="工作台"/></StackPanel></Button>
                 <Button x:Name="PlanningNav" Style="{StaticResource Nav}"><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE8A5;" FontFamily="Segoe MDL2 Assets" VerticalAlignment="Center"/><TextBlock Text="工作规划"/></StackPanel></Button>
+                <Button x:Name="MemoNav" Style="{StaticResource Nav}"><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE70F;" FontFamily="Segoe MDL2 Assets" VerticalAlignment="Center"/><TextBlock Text="备忘录"/></StackPanel></Button>
                 <Button x:Name="SummaryNav" Style="{StaticResource Nav}"><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE70B;" FontFamily="Segoe MDL2 Assets" VerticalAlignment="Center"/><TextBlock Text="工作总结"/></StackPanel></Button>
                 <Button x:Name="ArchiveNav" Style="{StaticResource Nav}"><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE7B8;" FontFamily="Segoe MDL2 Assets" VerticalAlignment="Center"/><TextBlock Text="事项归档"/></StackPanel></Button>
                 <Button x:Name="SettingsNav" Style="{StaticResource Nav}"><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE713;" FontFamily="Segoe MDL2 Assets" VerticalAlignment="Center"/><TextBlock Text="设置"/></StackPanel></Button>

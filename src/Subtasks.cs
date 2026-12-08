@@ -78,6 +78,13 @@ namespace WorkDesk
             return button;
         }
 
+        private static Button RowDeleteButton(string label, RoutedEventHandler click)
+        {
+            var button = TaskRowButton("M 4,4 L 12,12 M 12,4 L 4,12", label, click);
+            button.Foreground = Ui.Color("#A12F49");
+            return button;
+        }
+
         private static Button TaskRowButton(string geometry, string label, RoutedEventHandler click)
         {
             var icon = new Path { Data = Geometry.Parse(geometry), StrokeThickness = 2,

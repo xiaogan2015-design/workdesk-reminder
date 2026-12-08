@@ -6,7 +6,7 @@
 
 [查看历史版本](https://codehub-g.huawei.com/g00618307/workdesk-reminder/files/releases) · [查看版本记录](https://codehub-g.huawei.com/g00618307/workdesk-reminder/files/main/CHANGELOG.md)
 
-当前版本为 **v2.0.6**，本页截图使用隔离样例数据拍摄。[下载单文件 EXE](https://codehub-dg-g.huawei.com/api/v4/projects/6373328/repository/files/release%2FWorkDesk-v2.0.6.exe/raw?ref=v2.0.6)（364,032 字节），SHA-256：`c4111d0e4412b7432e5cfc658e70d547f3ed512481399aaddbfb431ae9e3fc23`。
+当前版本为 **v2.0.7**，本页截图使用隔离样例数据拍摄。[下载单文件 EXE](https://codehub-dg-g.huawei.com/api/v4/projects/6373328/repository/files/release%2FWorkDesk-v2.0.7.exe/raw?ref=v2.0.7)（375,808 字节），SHA-256：`3c9657231bff9151e4822f5202d8d433ed49be98770b62be93025d2417c18aa2`。
 
 支持安装了 .NET Framework 4.8 或 4.8.1 的 Windows 10／11。更新前，建议先导出完整备份，并从托盘退出旧版，再运行新版 EXE。
 
@@ -31,6 +31,12 @@
 删除父项时，现有子事项会保留为普通事项；删除任何事项都需要再次确认。父子关系也会随完整备份、换机包及新版事项导出保留。
 
 事项可以选已有分组，也能在编辑时创建新分组。工作台可在平铺和按分组之间切换；设置里可以管理分组。不再需要的事项可归档，之后仍可搜索和查看。
+
+## 备忘录
+
+从侧栏打开「备忘录」，光标会落在正文中，输入后自动保存。点「＋ 新建」可以另写一条，标题选填。右侧历史按更新时间排列，点行尾的「×」确认删除。
+
+「设置 → 导入与导出」支持备忘录 Markdown 和 ZIP。数据目录迁移、自动备份、完整备份和换机包都包含已保存的备忘录。
 
 ## 工作规划与总结
 
