@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -32,6 +33,11 @@ namespace WorkDesk
                     "WorkDesk uses software rendering.");
                 if (args.Contains("--groups")) CheckTaskGroupVisuals(store);
                 else if (args.Contains("--memos")) CheckMemoPage(store);
+                else if (args.Contains("--shortcut"))
+                {
+                    CheckShortcutGestures();
+                    CheckGlobalShortcut(store);
+                }
                 else if (args.Contains("--appearance")) CheckWorkspaceAppearance(store);
                 else if (args.Contains("--subtasks"))
                 {
@@ -64,6 +70,7 @@ namespace WorkDesk
 
         private static void Run(StateStore store)
         {
+            CheckShortcutGestures();
             var window = new MainWindow(store, store.Load());
             window.Show();
             window.UpdateLayout();
@@ -218,6 +225,105 @@ namespace WorkDesk
             CheckTaskDrops(store);
             CheckMemoPage(store);
         }
+
+        private static void CheckShortcutGestures()
+        {
+            const int ctrl = 0xA2;
+            var gesture = new WorkspaceShortcut();
+            Check(!gesture.Process(0, ctrl, false, 0, ModifierKeys.None) &&
+                !gesture.Process(0, ctrl, true, 50, ModifierKeys.Control) &&
+                !gesture.Process(0, ctrl, false, 100, ModifierKeys.None) &&
+                gesture.Process(0, ctrl, true, 150, ModifierKeys.Control),
+                "Two short Ctrl taps trigger the default shortcut.");
+            gesture.Process(0, ctrl, false, 200, ModifierKeys.None);
+            Check(!gesture.Process(0, ctrl, true, 250, ModifierKeys.Control), "A third Ctrl tap does not trigger again.");
+            gesture.Process(0, ctrl, false, 300, ModifierKeys.None);
+            gesture.Process(0, 'C', false, 350, ModifierKeys.Control);
+            Check(!gesture.Process(0, ctrl, true, 400, ModifierKeys.Control), "Ctrl+C invalidates the pending double Ctrl.");
+            gesture.Process(0, ctrl, false, 420, ModifierKeys.None);
+            Check(!gesture.Process(0, ctrl, true, 850, ModifierKeys.Control), "Holding Ctrl does not count as a tap.");
+
+            int chord = WorkspaceShortcut.Chord('D', ModifierKeys.Control | ModifierKeys.Shift);
+            Check(WorkspaceShortcut.Describe(chord) == "Ctrl + Shift + D", "The shortcut label retains the D key.");
+            Check(!gesture.Process(chord, 'D', false, 900, ModifierKeys.Control), "The custom shortcut requires all configured modifiers.");
+            gesture.Process(chord, 'D', true, 910, ModifierKeys.Control);
+            Check(gesture.Process(chord, 'D', false, 920, ModifierKeys.Control | ModifierKeys.Shift) &&
+                !gesture.Process(chord, 'D', false, 930, ModifierKeys.Control | ModifierKeys.Shift),
+                "A custom shortcut fires once even when its key repeats.");
+        }
+
+        private static void CheckGlobalShortcut(StateStore store)
+        {
+            var window = new MainWindow(store, store.Load());
+            var foreground = new Window { Title = "WorkDesk shortcut check", Width = 240, Height = 110 };
+            foreground.Show();
+            PumpShortcutInput();
+            foreground.Activate();
+            PumpShortcutInput();
+            using (var host = new DesktopHost(Application.Current, window))
+            {
+                host.Start();
+                TapKey(0xA2);
+                TapKey(0xA2);
+                for (int i = 0; i < 10 && !window.IsActive; i++) PumpShortcutInput();
+                Check(window.IsVisible && window.IsActive, "The global shortcut opens and activates a workspace started in the tray. " +
+                    "Visible: " + window.IsVisible + ", active: " + window.IsActive + ", foreground active: " + foreground.IsActive +
+                    ", banner: " + window.Element<TextBlock>("BannerMessage").Text);
+                TapKey(0xA2);
+                TapKey(0xA2);
+                Check(!window.IsVisible, "The same global shortcut hides the workspace without exiting.");
+
+                window.ShowWorkspace();
+                Click(Find<Button>(window.Element<Border>("Sidebar"), "设置"));
+                var input = Descendants<TextBox>(window).Single(box => box.Text == "双击 Ctrl");
+                input.Focus();
+                PumpShortcutInput();
+                Check(input.IsKeyboardFocused, "The shortcut field accepts keyboard focus.");
+                keybd_event(0xA2, 0, 0, UIntPtr.Zero);
+                TapKey(0x79);
+                keybd_event(0xA2, 0, 2, UIntPtr.Zero);
+                PumpShortcutInput();
+                Check(input.Text == "Ctrl + F10", "Settings records the pressed shortcut.");
+                Click(Descendants<Button>(window).Single(button => Equals(button.Content, "保存快捷键")));
+                Check(store.Load().WorkspaceShortcut == WorkspaceShortcut.Chord(0x79, ModifierKeys.Control),
+                    "The shortcut persists in the saved state.");
+
+                window.Close();
+                foreground.Activate();
+                TapKey(0xA2);
+                TapKey(0xA2);
+                Check(!window.IsVisible, "The default gesture stops firing after the custom shortcut is saved.");
+                keybd_event(0xA2, 0, 0, UIntPtr.Zero);
+                TapKey(0x79);
+                keybd_event(0xA2, 0, 2, UIntPtr.Zero);
+                PumpShortcutInput();
+                Check(window.IsVisible && window.IsActive, "The saved custom shortcut takes effect immediately.");
+            }
+            foreground.Close();
+            window.Close();
+        }
+
+        private static void TapKey(byte key)
+        {
+            keybd_event(key, 0, 0, UIntPtr.Zero);
+            PumpShortcutInput();
+            keybd_event(key, 0, 2, UIntPtr.Zero);
+            PumpShortcutInput();
+        }
+
+        private static void PumpShortcutInput()
+        {
+            var frame = new DispatcherFrame();
+            var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(35) };
+            timer.Tick += delegate { timer.Stop(); frame.Continue = false; };
+            timer.Start();
+            Dispatcher.PushFrame(frame);
+            Dispatcher.CurrentDispatcher.Invoke(DispatcherPriority.ApplicationIdle, new Action(delegate { }));
+        }
+
+        [DllImport("user32.dll")]
+        private static extern void keybd_event(byte key, byte scanCode, uint flags, UIntPtr extraInfo);
+
 
         private static void CheckMemoPage(StateStore store)
         {

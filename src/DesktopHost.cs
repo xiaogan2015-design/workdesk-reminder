@@ -7,6 +7,7 @@ using System.Reflection;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Microsoft.Win32;
@@ -54,6 +55,7 @@ namespace WorkDesk
         private Drawing.Bitmap openIcon;
         private readonly Drawing.Bitmap exitIcon;
         private readonly DispatcherTimer timer;
+        private WorkspaceShortcutListener shortcut;
         private readonly Queue<ReminderBatch> queue = new Queue<ReminderBatch>();
         private ReminderPopup popup;
         private bool exiting;
@@ -110,6 +112,9 @@ namespace WorkDesk
         public void Start()
         {
             tray.Visible = true;
+            shortcut = new WorkspaceShortcutListener(window, ToggleWorkspace);
+            if (!shortcut.Start())
+                window.Banner("无法启用全局快捷键。仍可点击托盘图标打开待办笔记。");
             timer.Start();
             app.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(delegate { Tick(DateTimeOffset.Now); }));
         }
@@ -166,6 +171,15 @@ namespace WorkDesk
             window.Hide();
         }
 
+        private void ToggleWorkspace()
+        {
+            if (exiting || ComponentDispatcher.IsThreadModal || window.IsRecordingWorkspaceShortcut) return;
+            if (!window.IsVisible || !window.IsActive || window.WindowState == WindowState.Minimized)
+                window.ShowWorkspace();
+            else
+                window.Close();
+        }
+
         private void SessionEnding(object sender, SessionEndingCancelEventArgs e)
         {
             if (!window.SaveMemo()) { e.Cancel = true; return; }
@@ -188,6 +202,7 @@ namespace WorkDesk
         public void Dispose()
         {
             exiting = true;
+            if (shortcut != null) shortcut.Dispose();
             timer.Stop();
             app.SessionEnding -= SessionEnding;
             window.AppearanceChanged -= ChangeTrayAppearance;

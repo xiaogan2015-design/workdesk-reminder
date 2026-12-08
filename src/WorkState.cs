@@ -312,6 +312,7 @@ namespace WorkDesk
         [DataMember(EmitDefaultValue = false)] private string FocusDate;
         [DataMember(EmitDefaultValue = false)] private string[] FocusIds;
         [DataMember(EmitDefaultValue = false)] public int? TodayFocusLimit;
+        [DataMember(EmitDefaultValue = false)] public int WorkspaceShortcut = 0;
         public ExtensionDataObject ExtensionData { get; set; }
 
         internal int DefaultTaskDeadlineMinute { get { return NewTaskDeadlineMinute ?? 18 * 60; } }

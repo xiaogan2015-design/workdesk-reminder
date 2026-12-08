@@ -590,10 +590,52 @@ namespace WorkDesk
             if (reports.Length == 0) historyRows.Children.Add(Ui.Text("这段时间没有已保存的" + ReportName(summaryKind) + "。", "Hint"));
         }
 
+        private TextBox workspaceShortcutBox;
+
+        internal bool IsRecordingWorkspaceShortcut
+        {
+            get { return IsActive && workspaceShortcutBox != null && workspaceShortcutBox.IsKeyboardFocused; }
+        }
+
+        private Border BuildWorkspaceShortcutCard()
+        {
+            var content = new StackPanel();
+            content.Children.Add(Ui.Text("全局快捷键", "SectionTitle"));
+            content.Children.Add(Ui.Text("快捷键可唤起待办笔记，或将前台窗口收回托盘。组合键也会传给当前应用。", "Hint"));
+            int shortcut = state.WorkspaceShortcut;
+            var input = new TextBox { IsReadOnly = true, Width = 200, HorizontalAlignment = HorizontalAlignment.Left,
+                Text = WorkspaceShortcut.Describe(shortcut) };
+            workspaceShortcutBox = input;
+            Ui.Label(content, "点击输入框，按 Ctrl、Alt 或 Shift 加字母、数字或 F1–F12", input);
+            input.PreviewKeyDown += delegate(object sender, KeyEventArgs e) {
+                var key = e.Key == Key.System ? e.SystemKey : e.Key;
+                int chord = WorkspaceShortcut.Chord(KeyInterop.VirtualKeyFromKey(key), Keyboard.Modifiers);
+                if (chord == 0) return;
+                e.Handled = true;
+                shortcut = chord;
+                input.Text = WorkspaceShortcut.Describe(chord);
+            };
+            var buttons = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
+            buttons.Children.Add(Ui.Button("使用双击 Ctrl", delegate {
+                shortcut = 0;
+                input.Text = WorkspaceShortcut.Describe(shortcut);
+            }, "Quiet"));
+            buttons.Children.Add(Ui.Button("保存快捷键", delegate {
+                var next = state.Copy();
+                next.WorkspaceShortcut = shortcut;
+                if (Commit(next)) Banner("全局快捷键已保存。");
+            }));
+            content.Children.Add(buttons);
+            var card = Ui.Card(content);
+            card.Margin = new Thickness(0, 12, 0, 0);
+            return card;
+        }
+
         private UIElement BuildSettingsPage()
         {
             var panels = new StackPanel { HorizontalAlignment = HorizontalAlignment.Stretch };
             panels.Children.Add(BuildThemeCard());
+            panels.Children.Add(BuildWorkspaceShortcutCard());
             var transfer = BuildImportExportCard();
             transfer.Margin = new Thickness(0, 12, 0, 0);
             panels.Children.Add(transfer);
