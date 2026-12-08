@@ -10,11 +10,13 @@ namespace WorkDesk
         private const int LeftCtrl = 0xA2;
         private const int RightCtrl = 0xA3;
         private const uint TapInterval = 400;
+        internal const int CtrlAlt = -1;
         private int shortcut;
         private int pressedKey;
         private uint pressedAt;
         private int firstCtrl;
         private uint firstReleasedAt;
+        private CtrlAltPress ctrlAltPress;
 
         internal static int Chord(int key, ModifierKeys modifiers)
         {
@@ -34,6 +36,7 @@ namespace WorkDesk
 
         internal static string Describe(int value)
         {
+            if (value == CtrlAlt) return "左 Ctrl + 左 Alt";
             value = Normalize(value);
             if (value == 0) return "双击 Ctrl";
             var modifiers = (ModifierKeys)(value >> 8);
@@ -44,14 +47,22 @@ namespace WorkDesk
                 (key < 0x70 ? ((char)key).ToString() : KeyInterop.KeyFromVirtualKey(key).ToString());
         }
 
+        internal static int MemoBinding(WorkState state)
+        {
+            int chord = Normalize(state.MemoShortcut.GetValueOrDefault());
+            return chord == 0 || chord == state.WorkspaceShortcut ? CtrlAlt : chord;
+        }
+
         internal bool Process(int value, int key, bool released, uint time, ModifierKeys modifiers)
         {
-            value = Normalize(value);
+            if (value != CtrlAlt) value = Normalize(value);
             if (value != shortcut)
             {
                 shortcut = value;
                 pressedKey = firstCtrl = 0;
+                ctrlAltPress = value == CtrlAlt ? new CtrlAltPress() : null;
             }
+            if (ctrlAltPress != null) return ctrlAltPress.Process(key, released, modifiers);
             if (shortcut != 0)
             {
                 if (key != (shortcut & 0xff)) return false;
@@ -89,6 +100,42 @@ namespace WorkDesk
             firstReleasedAt = time;
             return false;
         }
+
+        private sealed class CtrlAltPress
+        {
+            private const int LeftAlt = 0xA4;
+            private int held;
+            private bool clean;
+            private bool combined;
+
+            internal bool Process(int key, bool released, ModifierKeys modifiers)
+            {
+                int bit = key == LeftCtrl ? 1 : key == LeftAlt ? 2 : 0;
+                if (bit == 0)
+                {
+                    if (!released) clean = false;
+                    return false;
+                }
+                if (!released)
+                {
+                    if ((held & bit) != 0) return false;
+                    if (held == 0)
+                    {
+                        clean = modifiers == ModifierKeys.None;
+                        combined = false;
+                    }
+                    else if (combined)
+                        clean = false;
+                    held |= bit;
+                    combined |= held == 3;
+                    return false;
+                }
+                if ((held & bit) == 0) return false;
+                held &= ~bit;
+                // Wait for release so Ctrl+Alt with a third key can pass through normally.
+                return held == 0 && clean && combined;
+            }
+        }
     }
 
     internal sealed class WorkspaceShortcutListener : IDisposable
@@ -96,14 +143,17 @@ namespace WorkDesk
         private const int LowLevelKeyboard = 13;
         private readonly MainWindow window;
         private readonly Action toggle;
+        private readonly Action openMemos;
         private readonly WorkspaceShortcut gesture = new WorkspaceShortcut();
+        private readonly WorkspaceShortcut memoGesture = new WorkspaceShortcut();
         private readonly KeyboardHook callback;
         private IntPtr hook;
 
-        public WorkspaceShortcutListener(MainWindow window, Action toggle)
+        public WorkspaceShortcutListener(MainWindow window, Action toggle, Action openMemos)
         {
             this.window = window;
             this.toggle = toggle;
+            this.openMemos = openMemos;
             callback = OnKey;
         }
 
@@ -119,15 +169,21 @@ namespace WorkDesk
             {
                 var input = (KeyboardEvent)Marshal.PtrToStructure(data, typeof(KeyboardEvent));
                 int shortcut = window.State.WorkspaceShortcut;
+                int memo = WorkspaceShortcut.MemoBinding(window.State);
                 // The callback runs before Windows updates the current key's async state.
                 // The gesture only needs the state of the other keys.
                 var modifiers = (IsDown(0x11) ? ModifierKeys.Control : ModifierKeys.None) |
                     (IsDown(0x12) ? ModifierKeys.Alt : ModifierKeys.None) |
                     (IsDown(0x10) ? ModifierKeys.Shift : ModifierKeys.None) |
                     (IsDown(0x5B) || IsDown(0x5C) ? ModifierKeys.Windows : ModifierKeys.None);
-                if (gesture.Process(shortcut, input.Key, (input.Flags & 0x80) != 0, input.Time, modifiers))
+                bool released = (input.Flags & 0x80) != 0;
+                bool toggleWindow = gesture.Process(shortcut, input.Key, released, input.Time, modifiers);
+                bool showMemos = memoGesture.Process(memo, input.Key, released, input.Time, modifiers);
+                if (toggleWindow || showMemos)
                     window.Dispatcher.BeginInvoke(new Action(delegate {
-                        if (hook != IntPtr.Zero && window.State.WorkspaceShortcut == shortcut) toggle();
+                        if (hook == IntPtr.Zero) return;
+                        if (showMemos && WorkspaceShortcut.MemoBinding(window.State) == memo) openMemos();
+                        else if (toggleWindow && window.State.WorkspaceShortcut == shortcut) toggle();
                     }));
             }
             return CallNextHookEx(hook, code, message, data);

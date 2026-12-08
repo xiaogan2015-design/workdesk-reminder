@@ -250,11 +250,28 @@ namespace WorkDesk
             Check(gesture.Process(chord, 'D', false, 920, ModifierKeys.Control | ModifierKeys.Shift) &&
                 !gesture.Process(chord, 'D', false, 930, ModifierKeys.Control | ModifierKeys.Shift),
                 "A custom shortcut fires once even when its key repeats.");
+
+            Check(TapMemoGesture(gesture, 1000), "One Ctrl+Alt press opens the memo even when held briefly.");
+            Check(!TapMemoGesture(gesture, 1700, 'D'), "Ctrl+Alt with a third key does not open the memo.");
+        }
+
+        private static bool TapMemoGesture(WorkspaceShortcut gesture, uint time, int thirdKey = 0)
+        {
+            int binding = WorkspaceShortcut.CtrlAlt;
+            gesture.Process(binding, 0xA2, false, time, ModifierKeys.None);
+            gesture.Process(binding, 0xA4, false, time + 10, ModifierKeys.Control);
+            if (thirdKey != 0)
+                gesture.Process(binding, thirdKey, false, time + 20, ModifierKeys.Control | ModifierKeys.Alt);
+            gesture.Process(binding, 0xA4, true, time + 500, ModifierKeys.Control | ModifierKeys.Alt);
+            return gesture.Process(binding, 0xA2, true, time + 510, ModifierKeys.Control);
         }
 
         private static void CheckGlobalShortcut(StateStore store)
         {
-            var window = new MainWindow(store, store.Load());
+            var seed = store.Load();
+            seed.SetMemo(new Memo { Id = Guid.NewGuid().ToString("N"), Title = "已有备忘录", Text = "保留内容",
+                UpdatedUtc = DateTime.UtcNow });
+            var window = new MainWindow(store, seed);
             var foreground = new Window { Title = "WorkDesk shortcut check", Width = 240, Height = 110 };
             foreground.Show();
             PumpShortcutInput();
@@ -273,34 +290,66 @@ namespace WorkDesk
                 TapKey(0xA2);
                 Check(!window.IsVisible, "The same global shortcut hides the workspace without exiting.");
 
-                window.ShowWorkspace();
+                TapCtrlAlt();
+                var body = Find<SummaryEditor>(window, "备忘录正文");
+                Check(window.IsActive && body.IsKeyboardFocused && body.ReadMarkdown() == "",
+                    "The default memo shortcut opens a blank memo with focus in its body.");
+                body.ReplaceMarkdown("快捷记录", null);
+                TapCtrlAlt();
+                Check(body.IsKeyboardFocused && body.ReadMarkdown() == "快捷记录",
+                    "The memo shortcut retains the current editor and its contents.");
+
                 Click(Find<Button>(window.Element<Border>("Sidebar"), "设置"));
                 var input = Descendants<TextBox>(window).Single(box => box.Text == "双击 Ctrl");
                 input.Focus();
                 PumpShortcutInput();
                 Check(input.IsKeyboardFocused, "The shortcut field accepts keyboard focus.");
-                keybd_event(0xA2, 0, 0, UIntPtr.Zero);
-                TapKey(0x79);
-                keybd_event(0xA2, 0, 2, UIntPtr.Zero);
-                PumpShortcutInput();
+                PressCtrlKey(0x79);
                 Check(input.Text == "Ctrl + F10", "Settings records the pressed shortcut.");
-                Click(Descendants<Button>(window).Single(button => Equals(button.Content, "保存快捷键")));
-                Check(store.Load().WorkspaceShortcut == WorkspaceShortcut.Chord(0x79, ModifierKeys.Control),
-                    "The shortcut persists in the saved state.");
+                var memoInput = Descendants<TextBox>(window).Single(box => box.Text == WorkspaceShortcut.Describe(WorkspaceShortcut.CtrlAlt));
+                var save = Descendants<Button>(window).Single(button => Equals(button.Content, "保存快捷键"));
+                memoInput.Focus();
+                PumpShortcutInput();
+                PressCtrlKey(0x79);
+                Click(save);
+                Check(window.State.WorkspaceShortcut == 0 && !window.State.MemoShortcut.HasValue,
+                    "Settings refuses duplicate global shortcuts.");
+                PressCtrlKey(0x78);
+                Click(save);
+                var saved = store.Load();
+                Check(saved.WorkspaceShortcut == WorkspaceShortcut.Chord(0x79, ModifierKeys.Control) &&
+                    saved.MemoShortcut == WorkspaceShortcut.Chord(0x78, ModifierKeys.Control),
+                    "Both shortcut choices persist in the saved state.");
+                Check(saved.Memos.Count() == 2 && saved.Memos.Any(memo => memo.Text == "保留内容"),
+                    "Quick entry saves a separate memo and preserves the previous record.");
 
                 window.Close();
                 foreground.Activate();
                 TapKey(0xA2);
                 TapKey(0xA2);
                 Check(!window.IsVisible, "The default gesture stops firing after the custom shortcut is saved.");
-                keybd_event(0xA2, 0, 0, UIntPtr.Zero);
-                TapKey(0x79);
-                keybd_event(0xA2, 0, 2, UIntPtr.Zero);
-                PumpShortcutInput();
+                PressCtrlKey(0x79);
                 Check(window.IsVisible && window.IsActive, "The saved custom shortcut takes effect immediately.");
+                window.Close();
+                PressCtrlKey(0x78);
+                Check(window.IsVisible && Find<SummaryEditor>(window, "备忘录正文").IsKeyboardFocused,
+                    "The saved memo shortcut takes effect immediately.");
             }
             foreground.Close();
             window.Close();
+        }
+
+        private static void TapCtrlAlt()
+        {
+            PressCtrlKey(0xA4);
+        }
+
+        private static void PressCtrlKey(byte key)
+        {
+            keybd_event(0xA2, 0, 0, UIntPtr.Zero);
+            TapKey(key);
+            keybd_event(0xA2, 0, 2, UIntPtr.Zero);
+            PumpShortcutInput();
         }
 
         private static void TapKey(byte key)

@@ -6,11 +6,11 @@
 
 [查看历史版本](https://github.com/xiaogan2015-design/workdesk-reminder/tags) · [查看版本记录](https://github.com/xiaogan2015-design/workdesk-reminder/blob/master/CHANGELOG.md)
 
-当前版本为 **v2.0.9**，本页截图使用隔离样例数据拍摄。[下载单文件 EXE](https://raw.githubusercontent.com/xiaogan2015-design/workdesk-reminder/master/release/WorkDesk-v2.0.9.exe)（384,512 字节），SHA-256：`1d03d640d71548ebe9418f6a88456b918e24903c5eb4e00c3ca79ec320450eee`。
+当前版本为 **v2.0.10**，本页截图使用隔离样例数据拍摄。[下载单文件 EXE](https://raw.githubusercontent.com/xiaogan2015-design/workdesk-reminder/master/release/WorkDesk-v2.0.10.exe)（386,048 字节），SHA-256：`47535c049990862cfcb48c7755a4c1fcf094c0b042c91c57d8652b7eeb7f0bb3`。
 
 支持安装了 .NET Framework 4.8 或 4.8.1 的 Windows 10／11。更新前，建议先导出完整备份，并从托盘退出旧版，再运行新版 EXE。
 
-快速按两次 Ctrl 可唤起待办笔记，窗口在前台时再按两次会收回托盘。可以在「设置 → 全局快捷键」更换快捷键。
+快速按两次 Ctrl 可唤起待办笔记，窗口在前台时再按两次会收回托盘。同时按下左 Ctrl 和左 Alt 一次，松开即可直达备忘录。在「设置 → 全局快捷键」可分别更换两个快捷键。
 
 ## 工作台与子事项
 

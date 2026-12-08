@@ -591,44 +591,65 @@ namespace WorkDesk
         }
 
         private TextBox workspaceShortcutBox;
+        private TextBox memoShortcutBox;
 
         internal bool IsRecordingWorkspaceShortcut
         {
-            get { return IsActive && workspaceShortcutBox != null && workspaceShortcutBox.IsKeyboardFocused; }
+            get { return IsActive && workspaceShortcutBox != null &&
+                (workspaceShortcutBox.IsKeyboardFocused || memoShortcutBox.IsKeyboardFocused); }
         }
 
         private Border BuildWorkspaceShortcutCard()
         {
             var content = new StackPanel();
             content.Children.Add(Ui.Text("全局快捷键", "SectionTitle"));
-            content.Children.Add(Ui.Text("快捷键可唤起待办笔记，或将前台窗口收回托盘。组合键也会传给当前应用。", "Hint"));
+            content.Children.Add(Ui.Text("点击输入框录入组合键。组合键也会传给当前应用。", "Hint"));
             int shortcut = state.WorkspaceShortcut;
-            var input = new TextBox { IsReadOnly = true, Width = 200, HorizontalAlignment = HorizontalAlignment.Left,
-                Text = WorkspaceShortcut.Describe(shortcut) };
-            workspaceShortcutBox = input;
-            Ui.Label(content, "点击输入框，按 Ctrl、Alt 或 Shift 加字母、数字或 F1–F12", input);
-            input.PreviewKeyDown += delegate(object sender, KeyEventArgs e) {
-                var key = e.Key == Key.System ? e.SystemKey : e.Key;
-                int chord = WorkspaceShortcut.Chord(KeyInterop.VirtualKeyFromKey(key), Keyboard.Modifiers);
-                if (chord == 0) return;
-                e.Handled = true;
-                shortcut = chord;
-                input.Text = WorkspaceShortcut.Describe(chord);
-            };
+            int memoShortcut = WorkspaceShortcut.MemoBinding(state);
+            var workspaceInput = ShortcutInput(shortcut, chord => shortcut = chord);
+            var memoInput = ShortcutInput(memoShortcut, chord => memoShortcut = chord);
+            workspaceShortcutBox = workspaceInput;
+            memoShortcutBox = memoInput;
+            Ui.Label(content, "显示主窗口或收回托盘", workspaceInput);
+            Ui.Label(content, "直接打开备忘录", memoInput);
+            content.Children.Add(Ui.Text("自定义时可使用 Ctrl、Alt 或 Shift 加字母、数字或 F1–F12。", "Hint"));
             var buttons = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
-            buttons.Children.Add(Ui.Button("使用双击 Ctrl", delegate {
+            buttons.Children.Add(Ui.Button("恢复默认快捷键", delegate {
                 shortcut = 0;
-                input.Text = WorkspaceShortcut.Describe(shortcut);
+                memoShortcut = WorkspaceShortcut.CtrlAlt;
+                workspaceInput.Text = WorkspaceShortcut.Describe(shortcut);
+                memoInput.Text = WorkspaceShortcut.Describe(memoShortcut);
             }, "Quiet"));
             buttons.Children.Add(Ui.Button("保存快捷键", delegate {
+                if (shortcut == memoShortcut)
+                {
+                    Banner("请为主窗口和备忘录设置不同的快捷键。");
+                    return;
+                }
                 var next = state.Copy();
                 next.WorkspaceShortcut = shortcut;
+                next.MemoShortcut = memoShortcut == WorkspaceShortcut.CtrlAlt ? null : (int?)memoShortcut;
                 if (Commit(next)) Banner("全局快捷键已保存。");
             }));
             content.Children.Add(buttons);
             var card = Ui.Card(content);
             card.Margin = new Thickness(0, 12, 0, 0);
             return card;
+        }
+
+        private static TextBox ShortcutInput(int initial, Action<int> record)
+        {
+            var input = new TextBox { IsReadOnly = true, Width = 200, HorizontalAlignment = HorizontalAlignment.Left,
+                Text = WorkspaceShortcut.Describe(initial) };
+            input.PreviewKeyDown += delegate(object sender, KeyEventArgs e) {
+                var key = e.Key == Key.System ? e.SystemKey : e.Key;
+                int chord = WorkspaceShortcut.Chord(KeyInterop.VirtualKeyFromKey(key), Keyboard.Modifiers);
+                if (chord == 0) return;
+                e.Handled = true;
+                record(chord);
+                input.Text = WorkspaceShortcut.Describe(chord);
+            };
+            return input;
         }
 
         private UIElement BuildSettingsPage()

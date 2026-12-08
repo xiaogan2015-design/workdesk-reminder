@@ -22,11 +22,16 @@ namespace WorkDesk
         private bool loadingMemo;
         private bool memoSaveFailed;
 
-        private void OpenMemos()
+        internal void OpenMemos(bool quickEntry = false)
         {
-            if (page == DeskPage.Memo || taskEditor != null || !CanLeaveEditor()) return;
+            if (page == DeskPage.Memo)
+            {
+                if (quickEntry) memoBody.Focus();
+                return;
+            }
+            if (taskEditor != null || !CanLeaveEditor()) return;
             SetPage(DeskPage.Memo, "备忘录", BuildMemoPage());
-            LoadMemo(state.Memos.OrderByDescending(memo => memo.UpdatedUtc).FirstOrDefault());
+            LoadMemo(quickEntry ? null : state.Memos.OrderByDescending(memo => memo.UpdatedUtc).FirstOrDefault());
         }
 
         private UIElement BuildMemoPage()

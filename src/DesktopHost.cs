@@ -112,7 +112,7 @@ namespace WorkDesk
         public void Start()
         {
             tray.Visible = true;
-            shortcut = new WorkspaceShortcutListener(window, ToggleWorkspace);
+            shortcut = new WorkspaceShortcutListener(window, ToggleWorkspace, ShowMemos);
             if (!shortcut.Start())
                 window.Banner("无法启用全局快捷键。仍可点击托盘图标打开待办笔记。");
             timer.Start();
@@ -173,11 +173,23 @@ namespace WorkDesk
 
         private void ToggleWorkspace()
         {
-            if (exiting || ComponentDispatcher.IsThreadModal || window.IsRecordingWorkspaceShortcut) return;
+            if (!CanUseShortcut) return;
             if (!window.IsVisible || !window.IsActive || window.WindowState == WindowState.Minimized)
                 window.ShowWorkspace();
             else
                 window.Close();
+        }
+
+        private bool CanUseShortcut
+        {
+            get { return !exiting && !ComponentDispatcher.IsThreadModal && !window.IsRecordingWorkspaceShortcut; }
+        }
+
+        private void ShowMemos()
+        {
+            if (!CanUseShortcut) return;
+            window.ShowWorkspace();
+            window.OpenMemos(true);
         }
 
         private void SessionEnding(object sender, SessionEndingCancelEventArgs e)
