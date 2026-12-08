@@ -20,8 +20,14 @@ namespace WorkDesk
         [DataMember] public string Title;
         [DataMember] public string Text;
         [DataMember] public DateTime UpdatedUtc;
+        [DataMember(EmitDefaultValue = false)] public List<SummaryImage> Images;
 
         internal string DisplayTitle { get { return String.IsNullOrEmpty(Title) ? Untitled : Title; } }
+
+        internal Memo WithImages(List<SummaryImage> images)
+        {
+            return new Memo { Id = Id, Title = Title, Text = Text, UpdatedUtc = UpdatedUtc, Images = images };
+        }
     }
 
     [DataContract]
@@ -669,6 +675,8 @@ namespace WorkDesk
                     memo.Title == null || memo.Title.IndexOfAny(new[] { '\r', '\n' }) >= 0 || memo.Text == null ||
                     memo.UpdatedUtc == default(DateTime))
                     throw new InvalidDataException("Invalid WorkDesk memo.");
+                if (!ValidAttachedImages(memo.Images, memo.Text, Version == 2))
+                    throw new InvalidDataException("Invalid WorkDesk memo image.");
             }
             var tasksById = Tasks.ToDictionary(task => task.Id);
             foreach (var task in Tasks.Where(item => item.ParentId != null))
@@ -714,15 +722,17 @@ namespace WorkDesk
                     throw new InvalidDataException("Invalid WorkDesk task.");
                 if (!Enum.IsDefined(typeof(TaskQuadrant), item.Quadrant)) item.Quadrant = TaskQuadrant.Unclassified;
                 item.GroupName = WorkItem.NormalizeGroupName(item.GroupName);
-                if (item.Images != null)
-                {
-                    var imageIds = new HashSet<string>();
-                    foreach (var image in item.Images)
-                        if (image == null || !image.IsValid(true) || !imageIds.Add(image.Id) ||
-                            item.Notes == null || !item.Notes.Contains(image.Marker))
-                            throw new InvalidDataException("Invalid WorkDesk task image.");
-                }
+                if (!ValidAttachedImages(item.Images, item.Notes, true))
+                    throw new InvalidDataException("Invalid WorkDesk task image.");
             }
+        }
+
+        private static bool ValidAttachedImages(List<SummaryImage> images, string text, bool indexed)
+        {
+            if (images == null) return true;
+            var ids = new HashSet<string>();
+            return images.All(image => image != null && image.IsValid(indexed) && ids.Add(image.Id) &&
+                text != null && text.Contains(image.Marker));
         }
     }
 }

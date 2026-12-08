@@ -919,7 +919,8 @@ namespace WorkDesk
                 "完整数据备份 (*.json)|*.json|" + ReportFormats, dialog => {
                     if (System.IO.Path.GetExtension(dialog.FileName).Equals(".json", StringComparison.OrdinalIgnoreCase)) store.BackUp(dialog.FileName, state);
                     else MarkdownExport.WriteWithImages(store, dialog.FileName, MarkdownExport.Archive(state, DateTimeOffset.Now),
-                        MarkdownExport.ReportImages(state.Summaries).Concat(MarkdownExport.TaskImages(state.Tasks.Concat(state.ArchivedTasks()))),
+                        MarkdownExport.ReportImages(state.Summaries).Concat(MarkdownExport.TaskImages(state.Tasks.Concat(state.ArchivedTasks())))
+                            .Concat(MarkdownExport.MemoImages(state.Memos)),
                         state.Appearance.SeparateExportImages);
                 });
         }

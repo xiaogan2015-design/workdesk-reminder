@@ -171,31 +171,37 @@ namespace WorkDesk
             if (!CanLeaveEditor()) return;
             try
             {
-                var memos = ContentImport.ReadMemos(file);
+                int missingImages;
+                var memos = ContentImport.ReadMemos(file, out missingImages);
                 var beforePreview = state;
                 int added;
                 var next = ContentImport.MergeMemos(beforePreview, memos, out added);
-                if (added == 0) { Banner(MemoImportMessage(memos.Count, added)); return; }
-                if (!ConfirmContentImport("确认导入备忘录", MemoImportMessage(memos.Count, added))) return;
+                if (added == 0) { Banner(MemoImportMessage(memos.Count, added, missingImages)); return; }
+                if (!ConfirmContentImport("确认导入备忘录", MemoImportMessage(memos.Count, added, missingImages))) return;
                 if (!ReferenceEquals(beforePreview, state)) next = ContentImport.MergeMemos(state, memos, out added);
                 if (added != 0 && !Commit(next)) return;
                 if (page == DeskPage.Memo) RefreshMemoHistory();
-                Banner("导入完成。" + MemoImportMessage(memos.Count, added));
+                Banner("导入完成。" + MemoImportMessage(memos.Count, added, missingImages));
             }
             catch (Exception ex) { Banner("导入失败：" + ex.Message); }
         }
 
-        private static string MemoImportMessage(int total, int added)
+        private static string MemoImportMessage(int total, int added, int missingImages)
         {
-            return "新增 " + added + " 条备忘录，重复跳过 " + (total - added) + " 条。";
+            string message = "新增 " + added + " 条备忘录，重复跳过 " + (total - added) + " 条。";
+            return missingImages == 0 ? message : message + "\n缺失或无法读取的图片跳过 " + missingImages + " 张。";
         }
 
         private void ExportMemos()
         {
             if (!state.Memos.Any()) { Banner("没有可导出的备忘录。"); return; }
+            var images = MarkdownExport.MemoImages(state.Memos).ToArray();
+            bool separate = state.Appearance.SeparateExportImages;
+            const string markdown = "Markdown (*.md)|*.md";
+            const string zip = "Markdown 压缩包 (*.zip)|*.zip";
             ExportFile("备忘录-" + WorkState.PeriodKey(DateTime.Today, false),
-                "Markdown (*.md)|*.md|Markdown 压缩包 (*.zip)|*.zip",
-                dialog => MarkdownExport.WriteWithImages(store, dialog.FileName, MarkdownExport.Memos(state.Memos), new SummaryImage[0]));
+                separate && images.Length > 0 ? zip + "|" + markdown : markdown + "|" + zip,
+                dialog => MarkdownExport.WriteWithImages(store, dialog.FileName, MarkdownExport.Memos(state.Memos), images, separate));
         }
 
         internal void ImportContentFile(string file, bool tasks)

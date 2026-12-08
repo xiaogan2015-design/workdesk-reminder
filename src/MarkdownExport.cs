@@ -100,10 +100,17 @@ namespace WorkDesk
                 output.Append("### 备忘录");
                 if (!String.IsNullOrEmpty(memo.Title)) output.Append(" · ").Append(memo.Title);
                 output.Append("\n<!-- workdesk-memo:").Append(memo.Id).Append(' ')
-                    .Append(memo.UpdatedUtc.ToUniversalTime().ToString("o", CultureInfo.InvariantCulture)).Append(" -->\n\n");
+                    .Append(memo.UpdatedUtc.ToUniversalTime().ToString("o", CultureInfo.InvariantCulture));
+                if (memo.Images != null && memo.Images.Count > 0) output.Append(" images");
+                output.Append(" -->\n\n");
                 foreach (string line in Normalize(memo.Text).Split('\n')) output.Append("> ").Append(line).Append('\n');
                 output.Append('\n');
             }
+        }
+
+        internal static IEnumerable<SummaryImage> MemoImages(IEnumerable<Memo> memos)
+        {
+            return memos.Where(memo => memo.Images != null).SelectMany(memo => memo.Images);
         }
 
         public static void WriteSummaries(StateStore store, string file, WorkSummary[] reports, bool separateImages = false)

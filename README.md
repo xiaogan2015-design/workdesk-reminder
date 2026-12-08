@@ -6,7 +6,7 @@
 
 [查看历史版本](https://github.com/xiaogan2015-design/workdesk-reminder/tags) · [查看版本记录](https://github.com/xiaogan2015-design/workdesk-reminder/blob/master/CHANGELOG.md)
 
-当前版本为 **v2.0.7**，本页截图使用隔离样例数据拍摄。[下载单文件 EXE](https://raw.githubusercontent.com/xiaogan2015-design/workdesk-reminder/v2.0.7/release/WorkDesk-v2.0.7.exe)（375,808 字节），SHA-256：`3c9657231bff9151e4822f5202d8d433ed49be98770b62be93025d2417c18aa2`。
+当前版本为 **v2.0.8**，本页截图使用隔离样例数据拍摄。[下载单文件 EXE](https://raw.githubusercontent.com/xiaogan2015-design/workdesk-reminder/v2.0.8/release/WorkDesk-v2.0.8.exe)（379,904 字节），SHA-256：`97161b544b011aab03bdd1615200a4e8074ab99bae4702bf01e209b94d7759ca`。
 
 支持安装了 .NET Framework 4.8 或 4.8.1 的 Windows 10／11。更新前，建议先导出完整备份，并从托盘退出旧版，再运行新版 EXE。
 
@@ -36,7 +36,9 @@
 
 从侧栏打开「备忘录」，光标会落在正文中，输入后自动保存。点「＋ 新建」可以另写一条，标题选填。右侧历史按更新时间排列，点行尾的「×」确认删除。
 
-「设置 → 导入与导出」支持备忘录 Markdown 和 ZIP。数据目录迁移、自动备份、完整备份和换机包都包含已保存的备忘录。
+正文可以直接用 Ctrl+V 粘贴截图，也可以点「插入图片」选择文件。右键图片可以复制或移除，改动会自动保存。
+
+「设置 → 导入与导出」支持带图备忘录的 Markdown 和 ZIP，图片沿用内嵌编码或独立文件设置。数据目录迁移、自动备份、完整备份和换机包都会带上已保存的备忘录及其图片。
 
 ## 工作规划与总结
 
