@@ -307,6 +307,7 @@ internal static class StateChecks
             CheckContentImport(folder, image);
             CheckSubtaskData(folder, now);
             CheckPendingTaskMoves(folder, now);
+            CheckMemoContent(folder, now);
         }
         finally
         {
@@ -324,6 +325,52 @@ internal static class StateChecks
             if (Directory.Exists(folder) && !Directory.EnumerateFileSystemEntries(folder).Any()) Directory.Delete(folder);
         }
         Console.WriteLine("Passed {0} state and reminder checks.", assertions);
+    }
+
+    private static void CheckMemoContent(string folder, DateTimeOffset now)
+    {
+        var store = new StateStore(Path.Combine(folder, "memos"));
+        var state = new WorkState();
+        state.Tasks.Add(new WorkItem { Title = "交付事项" });
+        state.SetSummary(now.Date, false, "总结正文", now.UtcDateTime);
+        store.Save(state);
+        Check(!store.Load().Memos.Any(), "Data saved without memos reads as an empty collection.");
+
+        var memo = new Memo { Id = Guid.NewGuid().ToString("N"), Title = "", UpdatedUtc = now.UtcDateTime,
+            Text = "第一行\n\n> 原文引用\n## 工作总结\n- [ ] 原文清单\n" };
+        var named = new Memo { Id = Guid.NewGuid().ToString("N"), Title = "要问的问题", UpdatedUtc = now.UtcDateTime.AddMinutes(1),
+            Text = "" };
+        var edited = state.Copy();
+        edited.SetMemo(memo);
+        edited.SetMemo(named);
+        Check(!state.Memos.Any(), "A memo change stays in its candidate state until commit.");
+        store.Save(edited);
+        Check(store.Load().Memos.Single(item => item.Id == memo.Id).Text == memo.Text, "Memo text is preserved in the live local data.");
+        var markdownPath = Path.Combine(store.DataDirectory, "memos.md");
+        var zipPath = Path.Combine(store.DataDirectory, "memos.zip");
+        var backupPath = Path.Combine(store.DataDirectory, "full-backup.md");
+        var htmlPath = Path.Combine(store.DataDirectory, "full-backup.html");
+        var markdown = MarkdownExport.Memos(edited.Memos);
+        MarkdownExport.Write(store, markdownPath, markdown);
+        MarkdownExport.WriteWithImages(store, zipPath, markdown, new SummaryImage[0]);
+        MarkdownExport.Write(store, backupPath, MarkdownExport.Archive(edited, now));
+        MarkdownExport.WriteWithImages(store, htmlPath, MarkdownExport.Archive(edited, now), new SummaryImage[0]);
+        Check(File.ReadAllText(htmlPath).Contains("要问的问题"), "Full HTML exports include memos.");
+        foreach (var path in new[] { markdownPath, zipPath, backupPath })
+        {
+            var imported = ContentImport.ReadMemos(path);
+            Check(imported[0].Id == named.Id && imported[0].Title == named.Title && imported[0].Text == "" &&
+                imported[1].Id == memo.Id && imported[1].DisplayTitle == Memo.Untitled && imported[1].Text == memo.Text &&
+                imported[1].UpdatedUtc == memo.UpdatedUtc, "Memo import preserves title, ID, timestamp, line breaks and literal Markdown.");
+            int count;
+            var first = ContentImport.MergeMemos(state, imported, out count);
+            Check(count == 2 && first.Memos.Count() == 2 &&
+                ContentImport.MergeMemos(first, imported, out count).Memos.Count() == 2 && count == 0,
+                "Memo imports skip known IDs without replacing existing records.");
+        }
+        Check(ContentImport.Read(backupPath, true).Tasks.Single().Title == "交付事项" &&
+            ContentImport.Read(backupPath, false).Summaries.Single().Text == "总结正文",
+            "Memos in a full export do not turn into tasks or alter report text.");
     }
 
     private static void CheckPendingTaskMoves(string folder, DateTimeOffset now)
@@ -542,6 +589,7 @@ internal static class StateChecks
         source.Tasks.Add(new WorkItem { Title = "归档事项", ArchivedUtc = now.UtcDateTime, GroupName = "项目" });
         source.SetSummary(now.Date, ReportKind.Monthly, "月报\n" + image.Marker, now.UtcDateTime,
             new System.Collections.Generic.List<SummaryImage> { image });
+        source.SetMemo(new Memo { Id = Guid.NewGuid().ToString("N"), Title = "换机备忘", Text = "随换机包恢复", UpdatedUtc = now.UtcDateTime });
         try
         {
             store.WriteTransferPackage(file, source, true);
@@ -550,8 +598,9 @@ internal static class StateChecks
             Check(startup && transferred.Appearance.InterfaceSize == 17 && transferred.Settings.MonthlyEnabled &&
                 transferred.Tasks.Count == 2 && transferred.Tasks.Single(task => task.ArchivedUtc.HasValue).Title == "归档事项" &&
                 transferred.Tasks.Single(task => task.Images != null).Images.Single().Png == image.Png &&
-                transferred.FindSummary(now.Date, ReportKind.Monthly).Images.Single().Png == image.Png,
-                "A transfer ZIP retains settings, active and archived tasks, reports, both images, and startup preference.");
+                transferred.FindSummary(now.Date, ReportKind.Monthly).Images.Single().Png == image.Png &&
+                transferred.Memos.Single().Text == "随换机包恢复",
+                "A transfer ZIP retains settings, tasks, memos, reports, images, and startup preference.");
             Check(transferred.Appearance.GroupTaskRows == true &&
                 transferred.TaskGroupNames().SequenceEqual(new[] { "项目", "空分组" }) &&
                 transferred.Tasks.Single(task => task.ArchivedUtc.HasValue).GroupName == "项目",
@@ -660,9 +709,11 @@ internal static class StateChecks
         current.Tasks.AddRange(new[] { active, historic });
         current.SetSummary(today, false, "截图总结\n" + image.Marker, today.ToUniversalTime(),
             new System.Collections.Generic.List<SummaryImage> { image });
+        current.SetMemo(new Memo { Id = Guid.NewGuid().ToString("N"), Title = "备份便笺", Text = "核对新目录", UpdatedUtc = today.ToUniversalTime() });
         new StateStore(folder).BackUp(legacyStore.FilePath, current);
         var loaded = legacyStore.Load();
-        Check(loaded.Version == 1 && loaded.Tasks.Count == 2 && loaded.FindSummary(today, false).Images.Count == 1,
+        Check(loaded.Version == 1 && loaded.Tasks.Count == 2 && loaded.FindSummary(today, false).Images.Count == 1 &&
+            loaded.Memos.Single().Text == "核对新目录",
             "Legacy single-file JSON restores tasks and images.");
         legacyStore.Save(loaded);
         var raw = File.ReadAllText(legacyStore.FilePath);
@@ -692,7 +743,8 @@ internal static class StateChecks
         var recovered = restoreStore.Load();
         Check(legacyStore.LatestAutomaticBackup() == today.Date && recovered.Tasks.Count == 2 &&
             recovered.Tasks.Any(item => item.Id == historic.Id && item.ArchivedUtc == historic.ArchivedUtc) &&
-            recovered.FindSummary(today, false).Images.Single().Png == image.Png && recovered.Backup.Days == 9,
+            recovered.FindSummary(today, false).Images.Single().Png == image.Png && recovered.Backup.Days == 9 &&
+            recovered.Memos.Single().Text == "核对新目录",
             "The scheduled JSON alone restores the active task, history, original image and settings.");
         CheckTaskSearch(legacyStore, backupPath, today, active, historic);
 
@@ -702,7 +754,8 @@ internal static class StateChecks
         var target = legacyStore.Relocate(targetPath, split, out moved);
         var reopened = StateStore.Open(legacyStore.DataDirectory);
         Check(File.ReadAllText(legacyStore.FilePath) == original && reopened.DataDirectory == target.DataDirectory &&
-            reopened.LatestAutomaticBackup() == today.Date && moved.FindSummary(today, false).Images.Single().Png == image.Png,
+            reopened.LatestAutomaticBackup() == today.Date && moved.FindSummary(today, false).Images.Single().Png == image.Png &&
+            reopened.Load().Memos.Single().Text == "核对新目录",
             "Relocation keeps the source and previous backups intact and is remembered after restart.");
         try { target.Relocate(legacyStore.DataDirectory, moved, out moved); throw new Exception("Migration overwrote a nonempty folder."); }
         catch (IOException) { Check(StateStore.Open(legacyStore.DataDirectory).DataDirectory == targetPath, "A rejected migration keeps the previous location."); }

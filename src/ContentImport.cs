@@ -19,6 +19,7 @@ namespace WorkDesk
             RegexOptions.None, TimeSpan.FromSeconds(30));
         private static readonly Regex TaskLine = new Regex(@"^- \[(?<done>[ xX])\] (?<title>.+)$");
         private static readonly Regex ReportHeading = new Regex(@"^#{1,6} (?<type>日报|周报|月报|自定义总结) · (?<date>\d{4}-\d{2}-\d{2})(?: 至 (?<end>\d{4}-\d{2}-\d{2}))?$", RegexOptions.Multiline);
+        private static readonly Regex MemoMetadata = new Regex(@"^<!-- workdesk-memo:([0-9a-f]{32}) ([^ ]+) -->$");
         private static readonly string[] Quadrants = { "待判断", "重要且紧急", "重要不紧急", "紧急不重要", "不重要不紧急" };
         internal readonly List<WorkItem> Tasks = new List<WorkItem>();
         internal readonly List<WorkSummary> Summaries = new List<WorkSummary>();
@@ -32,6 +33,66 @@ namespace WorkDesk
         internal static ContentImport Read(string file, bool tasks)
         {
             var result = new ContentImport();
+            ReadMarkdownFiles(file, (text, readImage) => result.Parse(text, tasks, readImage));
+            if ((tasks ? result.Tasks.Count : result.Summaries.Count) == 0 && result.MissingImages == 0)
+                throw new InvalidDataException(tasks ? "没有找到事项清单。请选择导出的事项 Markdown 或 ZIP。" : "没有找到日报或周报。总结标题需包含类型和日期，例如「# 日报 · 2026-12-02」。");
+            return result;
+        }
+
+        internal static List<Memo> ReadMemos(string file)
+        {
+            var memos = new List<Memo>();
+            ReadMarkdownFiles(file, (text, _) => {
+                string[] lines = NormalizeMarkdown(text).Split('\n');
+                const string heading = "### 备忘录";
+                const string titled = heading + " · ";
+                for (int i = 1; i < lines.Length; i++)
+                {
+                    string titleLine = lines[i - 1];
+                    if (titleLine != heading && !titleLine.StartsWith(titled, StringComparison.Ordinal)) continue;
+                    if (!lines[i].StartsWith("<!-- workdesk-memo:", StringComparison.Ordinal)) continue;
+                    var metadata = MemoMetadata.Match(lines[i]);
+                    DateTime updated;
+                    if (!metadata.Success ||
+                        !DateTime.TryParseExact(metadata.Groups[2].Value, "o", CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out updated) ||
+                        updated == default(DateTime))
+                        throw new InvalidDataException("备忘录的标识或更新时间无效。");
+                    int body = i + 1;
+                    if (body < lines.Length && lines[body].Length == 0) body++;
+                    var content = new List<string>();
+                    while (body < lines.Length && (lines[body] == ">" || lines[body].StartsWith("> ", StringComparison.Ordinal)))
+                    {
+                        content.Add(lines[body] == ">" ? "" : lines[body].Substring(2));
+                        body++;
+                    }
+                    if (content.Count == 0) throw new InvalidDataException("备忘录正文格式无效。");
+                    memos.Add(new Memo { Id = metadata.Groups[1].Value,
+                        Title = titleLine == heading ? "" : titleLine.Substring(titled.Length).Trim(),
+                        Text = String.Join("\n", content), UpdatedUtc = updated.ToUniversalTime() });
+                    i = body - 1;
+                }
+            });
+            if (memos.Count == 0) throw new InvalidDataException("没有找到备忘录。请选择待办笔记导出的备忘录 Markdown 或 ZIP。");
+            return memos;
+        }
+
+        internal static WorkState MergeMemos(WorkState state, IEnumerable<Memo> memos, out int added)
+        {
+            added = 0;
+            var known = new HashSet<string>(state.Memos.Select(memo => memo.Id), StringComparer.Ordinal);
+            var next = state.Copy();
+            foreach (var memo in memos)
+            {
+                if (!known.Add(memo.Id)) continue;
+                next.SetMemo(memo);
+                added++;
+            }
+            next.Validate();
+            return next;
+        }
+
+        private static void ReadMarkdownFiles(string file, Action<string, Func<string, byte[]>> parse)
+        {
             string root = Path.GetDirectoryName(Path.GetFullPath(file));
             if (Path.GetExtension(file).Equals(".zip", StringComparison.OrdinalIgnoreCase))
             {
@@ -55,7 +116,7 @@ namespace WorkDesk
                         string folder = slash < 0 ? "" : name.Substring(0, slash + 1);
                         string text;
                         using (var input = entry.Open()) text = ReadText(input);
-                        result.Parse(text, tasks, reference => {
+                        parse(text, reference => {
                             string path = ArchiveName(folder + reference);
                             ZipArchiveEntry image;
                             if (entries.TryGetValue(path, out image))
@@ -68,19 +129,21 @@ namespace WorkDesk
             else if (Path.GetExtension(file).Equals(".md", StringComparison.OrdinalIgnoreCase))
             {
                 using (var input = File.OpenRead(file))
-                    result.Parse(ReadText(input), tasks, reference => ReadLocalImage(root, reference));
+                    parse(ReadText(input), reference => ReadLocalImage(root, reference));
             }
             else throw new InvalidDataException("请选择 Markdown 文件或包含 Markdown 的 ZIP 压缩包。");
-            if ((tasks ? result.Tasks.Count : result.Summaries.Count) == 0 && result.MissingImages == 0)
-                throw new InvalidDataException(tasks ? "没有找到事项清单。请选择导出的事项 Markdown 或 ZIP。" : "没有找到日报或周报。总结标题需包含类型和日期，例如「# 日报 · 2026-12-02」。");
-            return result;
         }
 
         private void Parse(string text, bool tasks, Func<string, byte[]> readImage)
         {
-            text = text.Replace("\r\n", "\n").Replace('\r', '\n').TrimStart('\uFEFF');
+            text = NormalizeMarkdown(text);
             if (tasks) ParseTasks(text, readImage);
             else ParseSummaries(text, readImage);
+        }
+
+        private static string NormalizeMarkdown(string text)
+        {
+            return text.Replace("\r\n", "\n").Replace('\r', '\n').TrimStart('\uFEFF');
         }
 
         private void ParseTasks(string text, Func<string, byte[]> readImage)

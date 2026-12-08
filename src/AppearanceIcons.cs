@@ -11,10 +11,11 @@ namespace WorkDesk
 {
     internal static class AppearanceIcons
     {
-        private static readonly string[] Original = { "\uE80F", "\uE8A5", "\uE70B", "\uE7B8", "\uE713" };
+        private static readonly string[] Original = { "\uE80F", "\uE8A5", "\uE70F", "\uE70B", "\uE7B8", "\uE713" };
         private static readonly string[] Navigation = {
             "M 2,9 L 10,2 18,9 M 4,8 L 4,18 8,18 8,12 12,12 12,18 16,18 16,8",
             "M 2,4 L 18,4 18,18 2,18 Z M 2,8 L 18,8 M 7,2 L 7,6 M 13,2 L 13,6 M 6,12 L 10,12 M 6,15 L 14,15",
+            "M 3,2 L 17,2 17,13 12,18 3,18 Z M 12,18 L 12,13 17,13 M 6,6 L 14,6 M 6,10 L 14,10",
             "M 4,2 L 12,2 16,6 16,18 4,18 Z M 12,2 L 12,6 16,6 M 7,10 L 13,10 M 7,14 L 13,14",
             "M 2,3 L 18,3 18,7 2,7 Z M 4,7 L 4,18 16,18 16,7 M 8,11 L 12,11",
             "M 8,2 L 12,2 13,5 16,5 18,8 16,10 18,12 16,15 13,15 12,18 8,18 7,15 4,15 2,12 4,10 2,8 4,5 7,5 Z M 10,7 A 3,3 0 1 1 10,13 A 3,3 0 1 1 10,7"

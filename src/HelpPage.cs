@@ -7,7 +7,7 @@ namespace WorkDesk
     {
         private void OpenHelp()
         {
-            if (page == DeskPage.Help || !CanLeaveSummary()) return;
+            if (page == DeskPage.Help || !CanLeaveEditor()) return;
             SetPage(DeskPage.Help, "帮助", BuildHelpPage());
         }
 

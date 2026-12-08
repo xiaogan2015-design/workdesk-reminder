@@ -511,10 +511,9 @@ namespace WorkDesk
                     add.Click += addChild;
                     card.ContextMenu = new ContextMenu { Items = { edit, add } };
                 }
-                var delete = TaskRowButton("M 4,4 L 12,12 M 12,4 L 4,12", "删除事项：" + item.Title, delegate {
+                var delete = RowDeleteButton("删除事项：" + item.Title, delegate {
                     if (ConfirmTaskDeletion(this, item)) PersistTask(item.Id, null, false);
                 });
-                delete.Foreground = Ui.Color("#A12F49");
                 rowActions.Children.Add(delete);
                 AddTaskCell(table, rowActions, 4);
                 WirePendingTaskDrag(card, item, nested);
