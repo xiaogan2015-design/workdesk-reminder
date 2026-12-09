@@ -27,9 +27,17 @@ namespace WorkDesk
         private const string TaskPattern = @"^(?: {2})?[-+*] \[[ xX]\] ";
         private const string LinePattern = HeadingPattern + "|" + TaskPattern + "|" + BulletPattern + "|" + NumberPattern;
         private const string LinkPattern = @"\[(?<label>(?:\\.|[^\]\\])+)\]\((?<url>(?:\\.|[^()\\]|\([^()]*\))+)\)";
+        private const string EscapablePunctuation = MarkdownExport.EscapablePunctuation;
+        private const string EscapedPunctuation = @"\\" + EscapablePunctuation;
+        private const string UnescapedBackslash = @"\\(?!" + EscapablePunctuation + ")";
+        private const string InlineContent = "(?:" + EscapedPunctuation + "|" + UnescapedBackslash + @"|[^\\])+?";
         private static readonly Regex LiveInline = new Regex(
-            @"(?<!\\)(?:(?<image>" + SummaryImage.Reference + ")|" + LinkPattern +
-            @"|\*\*\*(?<both>.+?)\*\*\*|\*\*(?<bold>.+?)\*\*(?!\*)|\*(?<italic>[^*]+)\*|<u>(?<underline>.+?)</u>|~~(?<strike>.+?)~~)");
+            "(?<escaped>" + EscapedPunctuation + ")|(?<image>" + SummaryImage.Reference + ")|" + LinkPattern +
+            @"|\*\*\*(?<both>" + InlineContent + @")\*\*\*|\*\*(?<bold>" + InlineContent + @")\*\*(?!\*)" +
+            @"|\*(?<italic>(?:" + EscapedPunctuation + "|" + UnescapedBackslash + @"|[^*\\])+?)\*|<u>(?<underline>" + InlineContent +
+            @")</u>|~~(?<strike>.+?)~~");
+
+        private static readonly object EscapedRun = new object();
 
         internal bool IsLive { get; private set; }
         internal event EventHandler FormattingChanged;
@@ -346,8 +354,13 @@ namespace WorkDesk
             {
                 foreach (Match match in LiveInline.Matches(text))
                 {
-                    AppendImages(inlines, text.Substring(position, match.Index - position), images);
+                    AppendText(inlines, text.Substring(position, match.Index - position));
                     position = match.Index + match.Length;
+                    if (match.Groups["escaped"].Success)
+                    {
+                        inlines.Add(new Run(match.Value.Substring(1)) { Tag = EscapedRun });
+                        continue;
+                    }
                     if (match.Groups["image"].Success)
                     {
                         AppendImages(inlines, match.Value, images);
@@ -358,7 +371,7 @@ namespace WorkDesk
                     if (match.Groups["url"].Success)
                     {
                         span = CreateLink(match.Groups["url"].Value);
-                        content = Regex.Replace(match.Groups["label"].Value, @"\\([\[\]\\])", "$1");
+                        content = match.Groups["label"].Value;
                     }
                     else if (match.Groups["both"].Success)
                     {
@@ -390,7 +403,7 @@ namespace WorkDesk
                     inlines.Add(span);
                 }
             }
-            AppendImages(inlines, text.Substring(position), images);
+            AppendText(inlines, text.Substring(position));
         }
 
         private static string ReadLiveLine(Paragraph paragraph, List<SummaryImage> images)
@@ -410,7 +423,7 @@ namespace WorkDesk
         }
 
         private static void WriteLiveInlines(InlineCollection inlines, StringBuilder text, List<SummaryImage> images,
-            int inheritedDecorations, ref int active)
+            int inheritedDecorations, ref int active, bool linkLabel = false)
         {
             foreach (var inline in inlines)
             {
@@ -424,11 +437,11 @@ namespace WorkDesk
                     WriteStyle(text, ref active, 0);
                     var label = new StringBuilder();
                     int labelStyle = 0;
-                    WriteLiveInlines(link.Inlines, label, images, decorations, ref labelStyle);
+                    WriteLiveInlines(link.Inlines, label, images, decorations, ref labelStyle, true);
                     WriteStyle(label, ref labelStyle, 0);
-                    if (label.Length != 0) text.Append('[').Append(EscapeLinkLabel(label.ToString())).Append("](").Append(link.Tag).Append(')');
+                    if (label.Length != 0) text.Append('[').Append(label).Append("](").Append(link.Tag).Append(')');
                 }
-                else if (span != null) WriteLiveInlines(span.Inlines, text, images, decorations, ref active);
+                else if (span != null) WriteLiveInlines(span.Inlines, text, images, decorations, ref active, linkLabel);
                 else if (inline is LineBreak || (figure != null && figure.Tag is string))
                 {
                     WriteStyle(text, ref active, 0);
@@ -439,7 +452,11 @@ namespace WorkDesk
                     int style = decorations | (inline.FontWeight == FontWeights.Bold ? 1 : 0) |
                         (inline.FontStyle == FontStyles.Italic ? 2 : 0);
                     WriteStyle(text, ref active, style);
-                    if (run != null) text.Append(run.Text);
+                    if (run != null)
+                    {
+                        if (run.Tag == EscapedRun) text.Append(MarkdownExport.Escape(run.Text));
+                        else text.Append(linkLabel ? EscapeLinkLabel(run.Text) : run.Text);
+                    }
                     else
                     {
                         var attachment = (SummaryImage)figure.Tag;

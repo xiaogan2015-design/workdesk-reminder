@@ -13,6 +13,11 @@ namespace WorkDesk
 {
     internal static class MarkdownExport
     {
+        internal const string EscapablePunctuation = @"[\\\x60*_{}\[\]()#+\-.!|><&]";
+        private static readonly Regex Punctuation = new Regex(EscapablePunctuation);
+        private static readonly Regex SummaryPunctuation = new Regex(
+            @"(?<plain>(?<=[\p{L}\p{N}])(?:[._]|-+)(?=[\p{L}\p{N}]))|" + EscapablePunctuation);
+
         public static string Plan(WorkState state, DateTimeOffset now, ISet<string> included = null)
         {
             var output = new StringBuilder("# 事项清单\n\n");
@@ -48,10 +53,10 @@ namespace WorkDesk
 
         private static string CompletedItem(WorkItem item, string indent)
         {
-            var line = indent + "- [x] " + Escape(Normalize(item.Title).Replace('\n', ' '));
+            var line = indent + "- [x] " + EscapeSummaryText(Normalize(item.Title).Replace('\n', ' '));
             if (String.IsNullOrWhiteSpace(item.Notes)) return line;
             string continuation = "\n" + indent + "  ";
-            return line + continuation + EscapeDetail(Normalize(item.Notes)).Replace("\n", continuation);
+            return line + continuation + EscapeDetail(Normalize(item.Notes), EscapeSummaryText).Replace("\n", continuation);
         }
 
         public static IEnumerable<SummaryImage> TaskImages(IEnumerable<WorkItem> items)
@@ -60,16 +65,16 @@ namespace WorkDesk
                 .GroupBy(image => image.Id).Select(group => group.First());
         }
 
-        private static string EscapeDetail(string text)
+        private static string EscapeDetail(string text, Func<string, string> escape)
         {
             var output = new StringBuilder();
             int start = 0;
             foreach (Match match in SummaryImage.Reference.Matches(text))
             {
-                output.Append(Escape(text.Substring(start, match.Index - start))).Append(match.Value);
+                output.Append(escape(text.Substring(start, match.Index - start))).Append(match.Value);
                 start = match.Index + match.Length;
             }
-            return output.Append(Escape(text.Substring(start))).ToString();
+            return output.Append(escape(text.Substring(start))).ToString();
         }
 
         public static string Archive(WorkState state, DateTimeOffset now)
@@ -329,8 +334,8 @@ namespace WorkDesk
                     {
                         output.Append("  - 事项详情：");
                         string[] lines = Normalize(item.Notes).Split('\n');
-                        output.Append(EscapeDetail(lines[0])).Append('\n');
-                        foreach (string line in lines.Skip(1)) output.Append("    ").Append(EscapeDetail(line)).Append('\n');
+                        output.Append(EscapeDetail(lines[0], Escape)).Append('\n');
+                        foreach (string line in lines.Skip(1)) output.Append("    ").Append(EscapeDetail(line, Escape)).Append('\n');
                     }
                 }
                 if (items.Length == 0) output.Append("暂无事项。\n");
@@ -351,15 +356,14 @@ namespace WorkDesk
             return normalized.EndsWith("\n", StringComparison.Ordinal) ? normalized : normalized + "\n";
         }
 
-        private static string Escape(string text)
+        internal static string Escape(string text)
         {
-            var output = new StringBuilder();
-            foreach (char c in text)
-            {
-                if ("\\`*_{}[]()#+-.!|><&".IndexOf(c) >= 0) output.Append('\\');
-                output.Append(c);
-            }
-            return output.ToString();
+            return Punctuation.Replace(text, @"\$0");
+        }
+
+        private static string EscapeSummaryText(string text)
+        {
+            return SummaryPunctuation.Replace(text, match => match.Groups["plain"].Success ? match.Value : @"\" + match.Value);
         }
     }
 }

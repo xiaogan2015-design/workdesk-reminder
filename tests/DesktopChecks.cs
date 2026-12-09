@@ -33,6 +33,7 @@ namespace WorkDesk
                     "WorkDesk uses software rendering.");
                 if (args.Contains("--groups")) CheckTaskGroupVisuals(store);
                 else if (args.Contains("--memos")) CheckMemoPage(store);
+                else if (args.Contains("--summary-escapes")) CheckDailySummaryPrefill(store, true);
                 else if (args.Contains("--shortcut"))
                 {
                     CheckShortcutGestures();
@@ -1496,12 +1497,16 @@ namespace WorkDesk
             window.Close();
         }
 
-        private static void CheckDailySummaryPrefill(StateStore store)
+        private static void CheckDailySummaryPrefill(StateStore store, bool escapesOnly = false)
         {
             const string fillLabel = "填入今日完成";
             var today = DateTime.Today;
             var state = new WorkState { DailyClearedOn = WorkState.PeriodKey(today, false) };
-            state.Tasks.Add(new WorkItem { Title = "当天完成 [评审]", CompletedUtc = today.AddHours(9).ToUniversalTime() });
+            state.Tasks.Add(new WorkItem {
+                Title = "当天完成 [评审] v1.8.1",
+                Notes = @"ascend_direct_transport.cpp FusionPool---develop *原文* _原文_ C:\repo",
+                CompletedUtc = today.AddHours(9).ToUniversalTime()
+            });
             state.Tasks.Add(new WorkItem { Title = "昨天完成", CompletedUtc = today.AddDays(-1).AddHours(9).ToUniversalTime() });
             state.Tasks.Add(new WorkItem { Title = "当天截止但未完成", DueUtc = today.AddHours(16).ToUniversalTime() });
             var summaryParent = new WorkItem { Title = "稍后完成", CompletedUtc = today.AddHours(10).ToUniversalTime() };
@@ -1521,13 +1526,33 @@ namespace WorkDesk
                 "A weekly report stays blank and does not offer today's completed tasks.");
             window.OpenSummary(today, false);
             var editor = Find<SummaryEditor>(window, "总结正文");
-            const string todayChecklist = "- [x] 当天完成 \\[评审\\]\n- [x] 稍后完成\n  - [x] 已完成的子项";
+            const string todayChecklist = @"- [x] 当天完成 \[评审\] v1.8.1" + "\n" +
+                @"  ascend_direct_transport.cpp FusionPool---develop \*原文\* \_原文\_ C:\\repo" +
+                "\n- [x] 稍后完成\n  - [x] 已完成的子项";
             Check(editor.ReadMarkdown() == todayChecklist,
                 "A legacy clear flag no longer blocks today's completions, which appear in order.");
+            var taskLines = editor.Document.Blocks.OfType<Paragraph>().Take(2).ToArray();
+            Check(String.Concat(taskLines[0].Inlines.OfType<Run>().Select(run => run.Text)) == "当天完成 [评审] v1.8.1" &&
+                String.Concat(taskLines[1].Inlines.OfType<Run>().Select(run => run.Text)) ==
+                @"  ascend_direct_transport.cpp FusionPool---develop *原文* _原文_ C:\repo",
+                "Live summary fill displays the original punctuation without interpreting it as formatting.");
+            var taskBox = (CheckBox)taskLines[0].Inlines.OfType<InlineUIContainer>().Single().Child;
+            taskBox.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            Check(editor.ReadMarkdown() == "- [ ]" + todayChecklist.Substring(5),
+                "Editing a checklist marker retains the escaped punctuation in the Markdown.");
+            Descendants<RadioButton>(window).Single(button => (string)button.Content == "MD 编辑状态").IsChecked = true;
+            Check(editor.ReadMarkdown() == "- [ ]" + todayChecklist.Substring(5),
+                "Source mode displays the saved Markdown escapes after a live edit.");
+            Descendants<RadioButton>(window).Single(button => (string)button.Content == "实时状态").IsChecked = true;
             var nestedLine = editor.Document.Blocks.OfType<Paragraph>().Last();
             Check(nestedLine.Margin.Left > 0 && nestedLine.Inlines.OfType<InlineUIContainer>().Any(icon => icon.Child is CheckBox),
                 "The live summary indents a checked child beneath its parent.");
             Check(window.HasUnsavedSummary && store.Load().FindSummary(today, false) == null, "Prefilled text is an unsaved draft.");
+            if (escapesOnly)
+            {
+                window.Close();
+                return;
+            }
 
             SetBody(editor, "我写的总结");
             var fill = Descendants<Button>(window).Single(button => button.Content as string == fillLabel);
@@ -1618,7 +1643,7 @@ namespace WorkDesk
             Click(Descendants<Button>(reloaded).Single(button => button.Content as string == fillLabel));
             Click(Descendants<Button>(reloaded).Single(button => button.Content as string == "保存总结"));
             Check(store.Load().FindSummary(today, false).Text == editor.ReadMarkdown() &&
-                editor.ReadMarkdown().Split('\n').Length == 4 && !reloaded.HasUnsavedSummary,
+                editor.ReadMarkdown().Split('\n').Length == 5 && !reloaded.HasUnsavedSummary,
                 "Saving a manually filled daily report persists the checked Markdown.");
             reloaded.Close();
         }
