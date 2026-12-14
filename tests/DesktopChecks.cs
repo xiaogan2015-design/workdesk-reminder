@@ -43,6 +43,7 @@ namespace WorkDesk
                 else if (args.Contains("--archive-pagination")) CheckArchivePagination(store);
                 else if (args.Contains("--image-preview")) CheckOriginalImagePreview();
                 else if (args.Contains("--task-editor-layout")) CheckTaskEditorLayout(store);
+                else if (args.Contains("--task-filter-scroll")) CheckTaskShortcutsAndScrolling(store);
                 else if (args.Contains("--subtasks"))
                 {
                     CheckSubtasks(store);
@@ -2383,6 +2384,8 @@ namespace WorkDesk
             var list = window.TaskListScroll;
             var rows = window.Element<ItemsControl>("TaskRows");
             var tabs = window.Element<WrapPanel>("Filters");
+            var metrics = window.Element<Border>("MetricsBand");
+            double metricsTop = metrics.TranslatePoint(new Point(), page).Y;
             Check(tabs.Children.Count == 6 && ((Button)tabs.Children[(int)TaskFilter.CompletedToday]).Content as string == "今日完成" &&
                 ((Button)tabs.Children[(int)TaskFilter.Suspended]).Content as string == "已挂起",
                 "The task list offers Today Completed and Suspended filters.");
@@ -2395,23 +2398,41 @@ namespace WorkDesk
                 "Today Completed shows the actual completion time without the original deadline.");
             state.Tasks.RemoveAt(state.Tasks.Count - 1);
             Click(window.Element<Button>("CompletedShortcut"));
+            window.UpdateLayout();
             Check(AutomationProperties.GetItemStatus(tabs.Children[(int)TaskFilter.Completed]) == "已选中" && rows.Items.Count == 1 &&
-                AutomationProperties.GetItemStatus(DashboardView(rows, 0)) == "已完成", "Today Completed navigates to the existing Completed filter.");
+                AutomationProperties.GetItemStatus(DashboardView(rows, 0)) == "已完成" && page.VerticalOffset == 0,
+                "The Today Completed card selects the existing Completed filter without scrolling the page.");
             Check(!Descendants<TextBlock>(rows).Any(label => label.Text.Contains("原定")),
                 "Completed list also hides the original deadline.");
             Click(window.Element<Button>("OverdueShortcut"));
+            window.UpdateLayout();
             Check(AutomationProperties.GetItemStatus(tabs.Children[2]) == "已选中" && rows.Items.Count == 1 &&
-                AutomationProperties.GetItemStatus(DashboardView(rows, 0)) == "已逾期", "The Overdue card opens the overdue task filter.");
+                AutomationProperties.GetItemStatus(DashboardView(rows, 0)) == "已逾期" && page.VerticalOffset == 0,
+                "The Overdue card selects the overdue task filter without scrolling the page.");
             Click(window.Element<Button>("PendingShortcut"));
             window.UpdateLayout();
             Check(AutomationProperties.GetItemStatus(tabs.Children[0]) == "已选中" && rows.Items.Count == 31 &&
-                page.VerticalOffset > 0 && list.ScrollableHeight > 0, "The Pending card jumps to a scrollable list of pending tasks.");
+                page.VerticalOffset == 0 && metrics.TranslatePoint(new Point(), page).Y == metricsTop && list.ScrollableHeight > 0,
+                "The Pending card selects a scrollable list of pending tasks and leaves the metrics in place.");
+            list.ScrollToEnd();
+            window.UpdateLayout();
+            Click(window.Element<Button>("PendingShortcut"));
+            window.UpdateLayout();
+            Check(list.VerticalOffset == 0 && page.VerticalOffset == 0,
+                "The Pending card resets the task list scroll position alone.");
             for (int i = 0; i < 30; i++)
                 state.Tasks.Add(new WorkItem { Title = "已完成滚动示例 " + i, CompletedUtc = now });
             var card = window.Element<Border>("TaskCard");
+            page.ScrollToVerticalOffset(Math.Min(12, page.ScrollableHeight));
+            window.UpdateLayout();
             double pageOffset = page.VerticalOffset;
             double cardTop = card.TranslatePoint(new Point(), page).Y;
             double viewportWidth = page.ViewportWidth;
+            Click((Button)tabs.Children[(int)TaskFilter.Today]);
+            window.UpdateLayout();
+            Check(AutomationProperties.GetItemStatus(tabs.Children[(int)TaskFilter.Today]) == "已选中" &&
+                page.VerticalOffset == pageOffset && card.TranslatePoint(new Point(), page).Y == cardTop,
+                "The Due Today filter leaves the workbench in place.");
             foreach (int index in new[] { (int)TaskFilter.Completed, 2, (int)TaskFilter.Completed, 2 })
             {
                 Click((Button)tabs.Children[index]);

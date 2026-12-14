@@ -57,9 +57,9 @@ namespace WorkDesk
                 e.Handled = true;
                 EditTask(null);
             };
-            Element<Button>("PendingShortcut").Click += delegate { SelectTaskFilter(TaskFilter.Pending, true); };
-            Element<Button>("OverdueShortcut").Click += delegate { SelectTaskFilter(TaskFilter.Overdue, true); };
-            Element<Button>("CompletedShortcut").Click += delegate { SelectTaskFilter(TaskFilter.Completed, true); };
+            Element<Button>("PendingShortcut").Click += delegate { SelectTaskFilter(TaskFilter.Pending); };
+            Element<Button>("OverdueShortcut").Click += delegate { SelectTaskFilter(TaskFilter.Overdue); };
+            Element<Button>("CompletedShortcut").Click += delegate { SelectTaskFilter(TaskFilter.Completed); };
             InitializeTaskGroupViews();
             InitializePages();
             ApplyWorkspaceAppearance();
@@ -196,7 +196,7 @@ namespace WorkDesk
                 for (int i = 0; i < labels.Length; i++)
                 {
                     var choice = (TaskFilter)i;
-                    var button = Ui.Button(labels[i], delegate { SelectTaskFilter(choice, false); });
+                    var button = Ui.Button(labels[i], delegate { SelectTaskFilter(choice); });
                     button.Margin = new Thickness(0, 0, 6, 4);
                     filters.Children.Add(button);
                 }
@@ -212,18 +212,11 @@ namespace WorkDesk
             }
         }
 
-        private void SelectTaskFilter(TaskFilter choice, bool jumpToList)
+        private void SelectTaskFilter(TaskFilter choice)
         {
             filter = choice;
             RefreshDashboard();
             TaskListScroll.ScrollToTop();
-            if (!jumpToList) return;
-            var card = Element<Border>("TaskCard");
-            var pageScroll = Element<ScrollViewer>("PageScroll");
-            pageScroll.UpdateLayout();
-            double top = card.TranslatePoint(new Point(0, 0), pageScroll).Y + pageScroll.VerticalOffset;
-            pageScroll.ScrollToVerticalOffset(Math.Max(0, top - 12));
-            ((Button)Element<WrapPanel>("Filters").Children[(int)choice]).Focus();
         }
 
         private sealed class DashboardRow
