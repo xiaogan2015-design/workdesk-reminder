@@ -6,7 +6,7 @@
 
 [查看历史版本](https://github.com/xiaogan2015-design/workdesk-reminder/tags) · [查看版本记录](https://github.com/xiaogan2015-design/workdesk-reminder/blob/master/CHANGELOG.md)
 
-当前版本为 **v2.0.12**，本页截图使用隔离样例数据拍摄。[下载单文件 EXE](https://raw.githubusercontent.com/xiaogan2015-design/workdesk-reminder/master/release/WorkDesk-v2.0.12.exe)（395,776 字节），SHA-256：`f55e9c0f848963d795ecbd869562958dca87de797a184b5427f8bc436f255f56`。
+当前版本为 **v2.0.13**，本页截图使用隔离样例数据拍摄。[下载单文件 EXE](https://raw.githubusercontent.com/xiaogan2015-design/workdesk-reminder/master/release/WorkDesk-v2.0.13.exe)（396,800 字节），SHA-256：`59628774a87d17314b308234ecaab1d9c5794d3d32a54535ef7a4da67f3a7d1f`。
 
 支持安装了 .NET Framework 4.8 或 4.8.1 的 Windows 10／11。更新前，建议先导出完整备份，并从托盘退出旧版，再运行新版 EXE。
 

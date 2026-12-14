@@ -42,6 +42,7 @@ namespace WorkDesk
                 else if (args.Contains("--appearance")) CheckWorkspaceAppearance(store);
                 else if (args.Contains("--archive-pagination")) CheckArchivePagination(store);
                 else if (args.Contains("--image-preview")) CheckOriginalImagePreview();
+                else if (args.Contains("--task-editor-layout")) CheckTaskEditorLayout(store);
                 else if (args.Contains("--subtasks"))
                 {
                     CheckSubtasks(store);
@@ -77,6 +78,7 @@ namespace WorkDesk
         private static void Run(StateStore store)
         {
             CheckShortcutGestures();
+            CheckTaskEditorLayout(store);
             var window = new MainWindow(store, store.Load());
             window.Show();
             window.UpdateLayout();
@@ -2581,6 +2583,53 @@ namespace WorkDesk
         {
             new TextRange(editor.Document.ContentStart, editor.Document.ContentEnd).Text = text;
         }
+
+        private static void CheckTaskEditorLayout(StateStore store)
+        {
+            var window = new MainWindow(store, store.Load());
+            window.Show();
+            try
+            {
+                WithEditor(window.Element<Button>("NewTask"), editor => {
+                    editor.Height = editor.MinHeight;
+                    editor.UpdateLayout();
+                    var layout = (DockPanel)((Border)editor.Content).Child;
+                    var scroll = layout.Children.OfType<ScrollViewer>().Single();
+                    var title = Find<TextBox>(editor, "事项标题");
+                    var save = Descendants<Button>(editor).Single(button => Equals(button.Content, "保存事项"));
+                    var savePosition = save.TranslatePoint(new Point(), editor);
+                    Check(scroll.ScrollableHeight > 0 &&
+                        savePosition.Y >= scroll.TranslatePoint(new Point(0, scroll.ActualHeight), editor).Y &&
+                        savePosition.Y + save.ActualHeight <= editor.ActualHeight,
+                        "A short task editor scrolls its form and shows Save below it.");
+                    scroll.ScrollToBottom();
+                    editor.UpdateLayout();
+                    Check(scroll.VerticalOffset > 0 && save.TranslatePoint(new Point(), editor) == savePosition,
+                        "Scrolling the task form leaves Save in place.");
+
+                    title.Text = "窗口缩放草稿";
+                    var handle = new System.Windows.Interop.WindowInteropHelper(editor).Handle;
+                    var workArea = System.Windows.Forms.Screen.FromHandle(handle).WorkingArea;
+                    var dpi = VisualTreeHelper.GetDpi(editor);
+                    editor.Top += (workArea.Bottom - editor.PointToScreen(new Point()).Y - 80) / dpi.DpiScaleY;
+                    editor.Height = workArea.Height / dpi.DpiScaleY + 200;
+                    SendMessage(handle, 0x007E, IntPtr.Zero, IntPtr.Zero); // WM_DISPLAYCHANGE
+                    editor.Dispatcher.Invoke(DispatcherPriority.ApplicationIdle, new Action(delegate { }));
+                    editor.UpdateLayout();
+                    var origin = editor.PointToScreen(new Point());
+                    var end = editor.PointToScreen(new Point(editor.ActualWidth, editor.ActualHeight));
+                    Check(origin.X >= workArea.Left - 1 && origin.Y >= workArea.Top - 1 &&
+                        end.X <= workArea.Right + 1 && end.Y <= workArea.Bottom + 1 &&
+                        editor.Height <= workArea.Height / dpi.DpiScaleY,
+                        "The editor shrinks and moves inside the current work area after a display change.");
+                    Check(title.Text == "窗口缩放草稿", "Fitting the editor to the screen preserves the draft.");
+                });
+            }
+            finally { window.Close(); }
+        }
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr SendMessage(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam);
 
         private static void WithEditor(FrameworkElement button, Action<TaskEditor> steps)
         {

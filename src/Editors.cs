@@ -6,7 +6,9 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Threading;
 
 namespace WorkDesk
 {
@@ -159,6 +161,11 @@ namespace WorkDesk
 
     internal sealed class TaskEditor : Window
     {
+        private const int DisplayChange = 0x007E;
+        private const int SettingChange = 0x001A;
+        private const int SetWorkArea = 0x002F;
+        private const int ExitSizeMove = 0x0232;
+
         private readonly WorkItem original;
         private readonly Func<WorkItem, bool, bool> persist;
         private readonly CheckBox todayFocus = new CheckBox { Content = "设为今日重点" };
@@ -189,9 +196,6 @@ namespace WorkDesk
             WindowStartupLocation = WindowStartupLocation.CenterOwner;
             ShowInTaskbar = false;
             Width = 520;
-            MinWidth = Math.Min(520, SystemParameters.WorkArea.Width);
-            MinHeight = Math.Min(530, SystemParameters.WorkArea.Height);
-            MaxHeight = SystemParameters.WorkArea.Height;
             SizeToContent = SizeToContent.Height;
 
             title.Text = original.Title ?? "";
@@ -300,15 +304,27 @@ namespace WorkDesk
             completed.Unchecked += delegate { updateFields(); };
             updateFields();
 
+            var footer = new StackPanel();
             error.Foreground = Ui.Color("#A12F49");
             error.Margin = new Thickness(0, 8, 0, 0);
-            form.Children.Add(error);
-            var actions = new DockPanel { Margin = new Thickness(0, 11, 0, 0), LastChildFill = false };
+            error.TextWrapping = TextWrapping.Wrap;
+            footer.Children.Add(error);
+            var actions = new DockPanel { Margin = new Thickness(0, 11, 0, 0) };
+            var primaryActions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Bottom };
+            var cancel = new Button { Content = "取消", IsCancel = true, Margin = new Thickness(0, 0, 8, 0) };
+            primaryActions.Children.Add(cancel);
+            var save = Ui.Button("保存事项", Save, "Primary");
+            save.IsDefault = true;
+            primaryActions.Children.Add(save);
+            DockPanel.SetDock(primaryActions, Dock.Right);
+            actions.Children.Add(primaryActions);
             if (item != null)
             {
+                var editActions = new WrapPanel();
                 var delete = Ui.Button("删除事项", Delete);
                 delete.Foreground = Ui.Color("#A12F49");
-                actions.Children.Add(delete);
+                delete.Margin = new Thickness(0, 0, 8, 0);
+                editActions.Children.Add(delete);
                 if (original.ParentId == null && original.IsPending)
                 {
                     var child = Ui.Button("新建子事项", delegate {
@@ -317,36 +333,77 @@ namespace WorkDesk
                         Save(this, new RoutedEventArgs());
                         if (DialogResult != true) CreateSubtask = false;
                     }, "Quiet");
-                    child.Margin = new Thickness(8, 0, 0, 0);
+                    child.Margin = new Thickness(0, 0, 8, 0);
                     child.ToolTip = "保存当前事项后打开子事项编辑窗口";
-                    actions.Children.Add(child);
+                    editActions.Children.Add(child);
                 }
+                actions.Children.Add(editActions);
             }
-            var save = Ui.Button("保存事项", Save, "Primary");
-            save.IsDefault = true;
-            DockPanel.SetDock(save, Dock.Right);
-            actions.Children.Add(save);
-            var cancel = new Button { Content = "取消", IsCancel = true, Margin = new Thickness(0, 0, 8, 0) };
-            DockPanel.SetDock(cancel, Dock.Right);
-            actions.Children.Add(cancel);
-            form.Children.Add(actions);
-            var card = Ui.Card(form);
+            actions.LastChildFill = item != null;
+            footer.Children.Add(actions);
+            var layout = new DockPanel();
+            DockPanel.SetDock(footer, Dock.Bottom);
+            layout.Children.Add(footer);
+            var scroll = new ScrollViewer { Content = form, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+            layout.Children.Add(scroll);
+            var card = Ui.Card(layout);
             card.Margin = new Thickness(13);
-            var scroll = new ScrollViewer { Content = card, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-            Content = scroll;
+            Content = card;
+
+            SourceInitialized += delegate {
+                var source = (HwndSource)PresentationSource.FromVisual(this);
+                source.AddHook(OnWindowMessage);
+            };
+            DpiChanged += delegate { QueueFitToWorkArea(); };
+            StateChanged += delegate { QueueFitToWorkArea(); };
             Loaded += delegate {
                 double height = ActualHeight;
                 SizeToContent = SizeToContent.Manual;
                 Height = height;
+                FitToWorkArea();
                 Keyboard.Focus(title);
             };
             scroll.LayoutUpdated += delegate {
                 if (!IsLoaded || scroll.ViewportHeight <= 0) return;
-                double otherHeight = form.DesiredSize.Height - notes.DesiredSize.Height + card.Padding.Top + card.Padding.Bottom +
-                    card.BorderThickness.Top + card.BorderThickness.Bottom + card.Margin.Top + card.Margin.Bottom;
+                double otherHeight = form.DesiredSize.Height - notes.DesiredSize.Height;
                 double height = Math.Max(notes.MinHeight, scroll.ViewportHeight - otherHeight);
                 if (Math.Abs(notes.Height - height) > 1) notes.Height = height;
             };
+        }
+
+        private IntPtr OnWindowMessage(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
+        {
+            if (message == DisplayChange || message == ExitSizeMove ||
+                (message == SettingChange && wParam.ToInt64() == SetWorkArea))
+                QueueFitToWorkArea();
+            return IntPtr.Zero;
+        }
+
+        private void QueueFitToWorkArea()
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(FitToWorkArea));
+        }
+
+        private void FitToWorkArea()
+        {
+            if (!IsLoaded || WindowState != WindowState.Normal) return;
+            var source = PresentationSource.FromVisual(this);
+            if (source == null || source.CompositionTarget == null) return;
+            var area = System.Windows.Forms.Screen.FromHandle(new WindowInteropHelper(this).Handle).WorkingArea;
+            var dpi = VisualTreeHelper.GetDpi(this);
+            double maxWidth = Math.Floor(area.Width / dpi.DpiScaleX);
+            double maxHeight = Math.Floor(area.Height / dpi.DpiScaleY);
+            MinWidth = Math.Min(520, maxWidth);
+            MinHeight = Math.Min(530, maxHeight);
+            double width = Math.Max(MinWidth, Math.Min(Width, maxWidth));
+            double height = Math.Max(MinHeight, Math.Min(Height, maxHeight));
+            var origin = PointToScreen(new Point());
+            Width = width;
+            Height = height;
+            double x = Math.Max(area.Left, Math.Min(origin.X, area.Right - width * dpi.DpiScaleX));
+            double y = Math.Max(area.Top, Math.Min(origin.Y, area.Bottom - height * dpi.DpiScaleY));
+            if (x != origin.X) Left += (x - origin.X) / dpi.DpiScaleX;
+            if (y != origin.Y) Top += (y - origin.Y) / dpi.DpiScaleY;
         }
 
         private void Save(object sender, RoutedEventArgs e)
