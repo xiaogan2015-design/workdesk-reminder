@@ -18,19 +18,21 @@ namespace WorkDesk
     {
         private readonly Action<string> feedback;
 
-        public SummaryEditor(WorkSummary saved, Action<string> feedback, bool live = false)
+        public SummaryEditor(WorkSummary saved, Action<string> feedback, bool live = false, bool readOnly = false)
         {
             this.feedback = feedback;
             MinHeight = 250;
             AcceptsReturn = true;
             AllowDrop = false;
             IsDocumentEnabled = true;
+            IsReadOnly = readOnly;
             Ui.UseEditorFont(this);
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
             SetDocumentStyle();
             IsLive = live;
             Load(saved == null ? "" : saved.Text, saved == null ? null : saved.Images);
             Loaded += delegate { UpdateHeadingSizes(); };
+            if (readOnly) return;
             PreviewKeyDown += delegate(object sender, KeyEventArgs e) {
                 if (Keyboard.Modifiers != ModifierKeys.Control) return;
                 if (e.Key == Key.C)
@@ -324,7 +326,7 @@ namespace WorkDesk
             var figure = new Border {
                 CornerRadius = new CornerRadius(8), Background = AppearancePalette.Brush("FieldSurface"), BorderBrush = AppearancePalette.Brush("FieldLine"),
                 BorderThickness = new Thickness(1), Padding = new Thickness(5), Margin = new Thickness(2, 4, 4, 4),
-                ToolTip = IsReadOnly ? "右键复制图片" : "右键复制或移除图片"
+                Cursor = Cursors.Hand, ToolTip = "双击查看原图"
             };
             AutomationProperties.SetName(figure, "总结截图");
             try
@@ -338,6 +340,8 @@ namespace WorkDesk
             var context = new ContextMenu();
             var copy = new MenuItem { Header = "复制图片" };
             copy.Click += delegate { CopyImage(attachment); };
+            var view = new MenuItem { Header = "查看原图" };
+            view.Click += delegate { ShowOriginalImage(attachment); };
             var remove = new MenuItem { Header = "移除图片" };
             remove.Click += delegate {
                 var parent = figure.Parent as InlineUIContainer;
@@ -345,21 +349,67 @@ namespace WorkDesk
             };
             context.Items.Add(copy);
             if (!IsReadOnly) context.Items.Add(remove);
+            context.Items.Add(view);
             figure.ContextMenu = context;
-            figure.PreviewMouseLeftButtonDown += delegate(object sender, MouseButtonEventArgs e) {
+            figure.AddHandler(PreviewMouseLeftButtonDownEvent, new MouseButtonEventHandler(delegate(object sender, MouseButtonEventArgs e) {
+                if (e.ClickCount == 2)
+                {
+                    e.Handled = true;
+                    ShowOriginalImage(attachment);
+                    return;
+                }
                 if (IsReadOnly) return;
                 var inline = figure.Parent as InlineUIContainer;
                 if (inline == null) return;
                 Focus();
                 Selection.Select(inline.ElementStart, inline.ElementEnd);
                 e.Handled = true;
-            };
+            }), true);
             figure.PreviewMouseRightButtonUp += delegate(object sender, MouseButtonEventArgs e) {
                 context.PlacementTarget = figure;
                 context.IsOpen = true;
                 e.Handled = true;
             };
             return figure;
+        }
+
+        private void ShowOriginalImage(SummaryImage attachment)
+        {
+            BitmapSource bitmap;
+            try { bitmap = Decode(attachment, 0); }
+            catch (Exception ex) { feedback("无法打开原图。" + ex.Message); return; }
+
+            var picture = new Image {
+                Source = bitmap, Stretch = Stretch.Fill,
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
+            };
+            AutomationProperties.SetName(picture, "原图");
+            var scroll = new ScrollViewer {
+                Content = picture, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Margin = new Thickness(12)
+            };
+            var viewer = new Window {
+                Owner = Window.GetWindow(this), ShowInTaskbar = false,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                Title = String.Format("原图 · {0} × {1}", bitmap.PixelWidth, bitmap.PixelHeight),
+                Width = Math.Min(1100, SystemParameters.WorkArea.Width * 0.9),
+                Height = Math.Min(820, SystemParameters.WorkArea.Height * 0.9),
+                UseLayoutRounding = true, Content = scroll
+            };
+            viewer.SetResourceReference(BackgroundProperty, "Canvas");
+            Action sizeAtActualPixels = delegate {
+                var dpi = VisualTreeHelper.GetDpi(viewer);
+                picture.Width = bitmap.PixelWidth / dpi.DpiScaleX;
+                picture.Height = bitmap.PixelHeight / dpi.DpiScaleY;
+            };
+            viewer.Loaded += delegate { sizeAtActualPixels(); };
+            viewer.DpiChanged += delegate { sizeAtActualPixels(); };
+            viewer.PreviewKeyDown += delegate(object sender, KeyEventArgs e) {
+                if (e.Key != Key.Escape) return;
+                e.Handled = true;
+                viewer.Close();
+            };
+            viewer.ShowDialog();
         }
 
         private SummaryImage SelectedImage()

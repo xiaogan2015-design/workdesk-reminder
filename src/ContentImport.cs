@@ -160,7 +160,7 @@ namespace WorkDesk
             bool archived = false;
             for (int i = 0; i < lines.Length; i++)
             {
-                if (Regex.IsMatch(lines[i], @"^#{1,6} (待处理|已完成|已归档)$")) archived = lines[i].EndsWith("已归档", StringComparison.Ordinal);
+                if (Regex.IsMatch(lines[i], @"^#{1,6} (待处理|已完成|已挂起|已归档)$")) archived = lines[i].EndsWith("已归档", StringComparison.Ordinal);
                 var match = TaskLine.Match(lines[i]);
                 if (!match.Success) continue;
                 var item = new WorkItem { Title = Unescape(match.Groups["title"].Value) };
@@ -189,6 +189,7 @@ namespace WorkDesk
                 item.CreatedUtc = ReadTime(fields, "创建时间");
                 item.DueUtc = ReadTime(fields, "截止时间");
                 item.CompletedUtc = ReadTime(fields, "完成时间") ?? (completed ? (DateTime?)DateTime.UtcNow : null);
+                item.Suspended = Get(fields, "状态") == "已挂起";
                 item.ArchivedUtc = ReadTime(fields, "归档时间");
                 if (archived && !item.ArchivedUtc.HasValue) item.ArchivedUtc = DateTime.UtcNow;
                 string lead = Get(fields, "提前提醒分钟数");
@@ -318,10 +319,16 @@ namespace WorkDesk
                 }).ToArray();
                 foreach (var item in detached) item.ParentId = null;
                 DetachedSubtasks = detached.Length;
-                foreach (var item in linked.Where(task => task.ParentId != null)) item.GroupName = itemsById[item.ParentId].GroupName;
+                foreach (var item in linked.Where(task => task.ParentId != null))
+                {
+                    var parent = itemsById[item.ParentId];
+                    item.GroupName = parent.GroupName;
+                    if (parent.Suspended && !item.CompletedUtc.HasValue) item.Suspended = true;
+                }
                 var focus = next.FocusItems(DateTime.Today).Select(item => item.Id).ToList();
                 foreach (var entry in focusOrder.Where(entry => addedIds.Contains(entry.Key)).OrderBy(entry => entry.Value))
                 {
+                    if (itemsById[entry.Key].Suspended) continue;
                     if (focus.Count >= next.FocusLimit) { FocusSkipped++; continue; }
                     focus.Add(entry.Key);
                 }

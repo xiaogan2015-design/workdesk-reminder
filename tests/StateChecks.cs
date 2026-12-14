@@ -306,6 +306,7 @@ internal static class StateChecks
             CheckLegacyChecklistData(store, backup, today);
             CheckContentImport(folder, image);
             CheckSubtaskData(folder, now);
+            CheckSuspendedTasks(folder, now);
             CheckPendingTaskMoves(folder, now);
             CheckMemoContent(folder, now, image);
         }
@@ -419,6 +420,53 @@ internal static class StateChecks
         Check(reopened.FilterTasks(TaskFilter.Pending, now, useManualOrder: true).Select(item => item.Id).Take(3).SequenceEqual(new[] { child.Id, parent.Id, task.Id }) &&
             reopened.FindTask(child.Id).ParentId == null && reopened.FindTask(task.Id).ParentId == parent.Id,
             "Manual order and updated parent relationships survive reopening.");
+    }
+
+    private static void CheckSuspendedTasks(string folder, DateTimeOffset now)
+    {
+        var store = new StateStore(Path.Combine(folder, "suspension"));
+        var state = new WorkState { Archiving = new ArchiveSettings { OverdueDays = 1 } };
+        var parent = new WorkItem { Title = "待确认", DueUtc = now.UtcDateTime.AddHours(-1) };
+        var child = new WorkItem { Title = "子事项", ParentId = parent.Id, DueUtc = now.UtcDateTime.AddDays(-2) };
+        var done = new WorkItem { Title = "完成的子事项", ParentId = parent.Id, CompletedUtc = now.UtcDateTime };
+        var archived = new WorkItem { Title = "归档的子事项", ParentId = parent.Id, ArchivedUtc = now.UtcDateTime };
+        state.Tasks.AddRange(new[] { parent, child, done, archived });
+        state.SetFocus(now.Date, new[] { parent.Id, child.Id });
+        store.Save(state);
+
+        var original = store.Load();
+        var next = original.Copy();
+        next.SetTaskSuspended(next.FindTask(parent.Id), true);
+        Check(!original.FindTask(archived.Id).Suspended && next.FindTask(archived.Id).Suspended,
+            "Suspending a parent updates archived children on the candidate state only.");
+        store.Save(next);
+        var saved = store.Load();
+        Check(new System.Collections.Generic.HashSet<string>(saved.FilterTasks(TaskFilter.Suspended, now).Select(item => item.Id))
+                .SetEquals(new[] { parent.Id, child.Id }) &&
+            new[] { TaskFilter.Pending, TaskFilter.Today, TaskFilter.Overdue }
+                .All(filter => !saved.FilterTasks(filter, now).Any()) &&
+            !saved.CollectReminders(now).Tasks.Any() && saved.FocusItems(now.Date).Length == 0 &&
+            !saved.Archiving.ShouldArchive(saved.FindTask(child.Id), now.UtcDateTime),
+            "Suspended tasks stay out of pending filters, reminders, focus and automatic archiving after reopening.");
+        Check(saved.FilterTasks(TaskFilter.Completed, now).Single().Id == done.Id &&
+            saved.FilterTasks(TaskFilter.CompletedToday, now).Single().CompletedUtc == done.CompletedUtc,
+            "Suspending a parent preserves a completed child and its completion time.");
+        saved.FindTask(done.Id).Suspended = true;
+        store.Save(saved);
+        saved = store.Load();
+        Check(!saved.FindTask(done.Id).Suspended && saved.FindTask(done.Id).CompletedUtc == done.CompletedUtc,
+            "Reopening data from earlier builds clears suspension flags on completed children.");
+        string markdown = Path.Combine(folder, "suspension.md");
+        File.WriteAllText(markdown, MarkdownExport.Plan(saved, now));
+        var imported = ContentImport.Read(markdown, true).Merge(new WorkState(), true);
+        Check(imported.Tasks.Count == 4 && imported.Tasks.Count(item => item.Suspended) == 3 && !imported.FindTask(done.Id).Suspended &&
+            imported.FindTask(done.Id).CompletedUtc == done.CompletedUtc && imported.FindTask(archived.Id).ArchivedUtc.HasValue,
+            "Markdown round-trips suspended, completed and archived information.");
+        saved.SetTaskSuspended(saved.FindTask(parent.Id), false);
+        Check(saved.FilterTasks(TaskFilter.Pending, now).Single().Id == parent.Id &&
+            saved.CollectReminders(now).Tasks.Single().Id == parent.Id &&
+            saved.FindTask(child.Id).Suspended && saved.FindTask(child.Id).DueUtc == child.DueUtc,
+            "Resuming the parent restores its reminder and keeps its child suspended with the same deadline.");
     }
 
     private static void CheckSubtaskData(string folder, DateTimeOffset now)

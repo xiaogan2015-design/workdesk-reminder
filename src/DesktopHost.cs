@@ -150,7 +150,7 @@ namespace WorkDesk
                 var batch = queue.Dequeue();
                 if (batch.Tasks.Length > 0)
                 {
-                    var active = new HashSet<string>(window.State.Tasks.Where(t => !t.ArchivedUtc.HasValue).Select(t => t.Id));
+                    var active = new HashSet<string>(window.State.Tasks.Where(t => t.IsPending).Select(t => t.Id));
                     batch.Tasks = batch.Tasks.Where(t => active.Contains(t.Id)).ToArray();
                 }
                 if (!batch.Any) continue;

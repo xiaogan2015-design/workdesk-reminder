@@ -44,6 +44,7 @@ namespace WorkDesk
         [DataMember] public DateTime? DueUtc;
         [DataMember] public int LeadMinutes = 30;
         [DataMember] public DateTime? CompletedUtc;
+        [DataMember(EmitDefaultValue = false)] public bool Suspended;
         [DataMember] public bool ReminderShown;
         [DataMember(EmitDefaultValue = false)] public DateTime? ArchivedUtc;
         [DataMember(EmitDefaultValue = false)] public bool AutoArchivePaused;
@@ -51,6 +52,8 @@ namespace WorkDesk
         [DataMember(EmitDefaultValue = false)] public string GroupName;
         [DataMember(EmitDefaultValue = false)] public string ParentId;
         [DataMember(EmitDefaultValue = false)] public int? PendingOrder;
+
+        public bool IsPending { get { return !ArchivedUtc.HasValue && !Suspended && !CompletedUtc.HasValue; } }
 
         internal static string NormalizeGroupName(string name)
         {
@@ -79,18 +82,22 @@ namespace WorkDesk
         {
             if (CompletedUtc != completedUtc) AutoArchivePaused = false;
             if (CompletedUtc.HasValue && !completedUtc.HasValue) ReminderShown = false;
-            if (completedUtc.HasValue) PendingOrder = null;
+            if (completedUtc.HasValue)
+            {
+                PendingOrder = null;
+                Suspended = false;
+            }
             CompletedUtc = completedUtc;
         }
 
         public bool IsOverdue(DateTime nowUtc)
         {
-            return !CompletedUtc.HasValue && DueUtc <= nowUtc;
+            return !Suspended && !CompletedUtc.HasValue && DueUtc <= nowUtc;
         }
 
         public bool ShouldRemind(DateTime nowUtc)
         {
-            return !ArchivedUtc.HasValue && !CompletedUtc.HasValue && !ReminderShown && WithinReminderWindow(nowUtc);
+            return IsPending && !ReminderShown && WithinReminderWindow(nowUtc);
         }
 
         public void RestoreFromArchive()
@@ -236,7 +243,7 @@ namespace WorkDesk
 
         public bool ShouldArchive(WorkItem item, DateTime utc)
         {
-            if (item.ArchivedUtc.HasValue || item.AutoArchivePaused) return false;
+            if (item.ArchivedUtc.HasValue || item.Suspended || item.AutoArchivePaused) return false;
             var since = item.CompletedUtc ?? item.DueUtc;
             int days = item.CompletedUtc.HasValue ? CompletedDays : OverdueDays;
             return days > 0 && since.HasValue && utc - since.Value >= TimeSpan.FromDays(days);
@@ -276,7 +283,7 @@ namespace WorkDesk
         }
     }
 
-    internal enum TaskFilter { Pending, Today, Overdue, CompletedToday, Completed, Archived }
+    internal enum TaskFilter { Pending, Today, Overdue, CompletedToday, Completed, Suspended, Archived }
 
     internal sealed class ReminderBatch
     {
@@ -397,7 +404,7 @@ namespace WorkDesk
         {
             if (FocusDate != PeriodKey(day, false) || FocusIds == null) return new WorkItem[0];
             return FocusIds.Distinct(StringComparer.Ordinal)
-                .Select(id => Tasks.Find(item => item.Id == id && !item.ArchivedUtc.HasValue))
+                .Select(id => Tasks.Find(item => item.Id == id && !item.ArchivedUtc.HasValue && !item.Suspended))
                 .Where(item => item != null).Take(FocusLimit).ToArray();
         }
 
@@ -471,6 +478,19 @@ namespace WorkDesk
             UpdateTasks(item => item.ParentId == id, update, month => month.HasChildrenOf(id));
         }
 
+        internal void SetTaskSuspended(WorkItem item, bool suspended)
+        {
+            if (item.Suspended == suspended || (suspended && item.CompletedUtc.HasValue)) return;
+            item.Suspended = suspended;
+            if (!suspended) return;
+            item.PendingOrder = null;
+            if (item.ParentId == null)
+                UpdateTasks(child => child.ParentId == item.Id && !child.CompletedUtc.HasValue, child => {
+                    child.Suspended = true;
+                    child.PendingOrder = null;
+                }, month => month.HasChildrenOf(item.Id));
+        }
+
         private void UpdateTasks(Func<WorkItem, bool> matches, Action<WorkItem> update, Func<ArchiveMonth, bool> includeMonth)
         {
             foreach (var task in Tasks.Where(matches)) update(task);
@@ -496,11 +516,13 @@ namespace WorkDesk
             if (filter == TaskFilter.Archived)
                 return Tasks.Where(t => t.ArchivedUtc.HasValue).Concat(ArchivedTasks()).OrderByDescending(t => t.ArchivedUtc);
             var active = Tasks.Where(t => !t.ArchivedUtc.HasValue);
+            if (filter == TaskFilter.Suspended)
+                return active.Where(t => t.Suspended).OrderBy(t => t.DueUtc ?? DateTime.MaxValue);
             if (filter == TaskFilter.Completed || filter == TaskFilter.CompletedToday)
                 return active.Where(t => t.CompletedUtc.HasValue &&
                     (filter != TaskFilter.CompletedToday || t.CompletedUtc.Value.ToLocalTime().Date == now.Date))
                     .OrderByDescending(t => t.CompletedUtc);
-            var pending = active.Where(t => !t.CompletedUtc.HasValue);
+            var pending = Tasks.Where(t => t.IsPending);
             if (filter == TaskFilter.Today)
                 pending = pending.Where(t => t.DueUtc.HasValue && t.DueUtc.Value.ToLocalTime().Date == now.Date);
             if (filter == TaskFilter.Overdue)
@@ -513,7 +535,7 @@ namespace WorkDesk
         internal bool CanMovePendingTask(WorkItem source, WorkItem target, TaskDrop drop, bool targetNested, bool grouped)
         {
             if (source == null || target == null || source.Id == target.Id || target.ParentId == source.Id ||
-                source.CompletedUtc.HasValue || target.CompletedUtc.HasValue || source.ArchivedUtc.HasValue || target.ArchivedUtc.HasValue)
+                !source.IsPending || !target.IsPending)
                 return false;
             if (drop == TaskDrop.Inside && target.ParentId != null) return false;
             string parentId = drop == TaskDrop.Inside ? target.Id : targetNested ? target.ParentId : null;
@@ -686,7 +708,8 @@ namespace WorkDesk
                 WorkItem parent;
                 if (tasksById.TryGetValue(task.ParentId, out parent))
                 {
-                    if (parent.ParentId != null || (parent.CompletedUtc.HasValue && !task.CompletedUtc.HasValue))
+                    if (parent.ParentId != null || (parent.CompletedUtc.HasValue && !task.CompletedUtc.HasValue) ||
+                        (parent.Suspended && !task.CompletedUtc.HasValue && !task.Suspended))
                         throw new InvalidDataException("Invalid WorkDesk subtask relationship.");
                 }
                 else if (Version == 1) throw new InvalidDataException("Missing WorkDesk parent task.");
@@ -723,6 +746,8 @@ namespace WorkDesk
                     String.IsNullOrWhiteSpace(item.Title) || item.LeadMinutes < 0 || item.LeadMinutes > WorkItem.MaxLead)
                     throw new InvalidDataException("Invalid WorkDesk task.");
                 if (!Enum.IsDefined(typeof(TaskQuadrant), item.Quadrant)) item.Quadrant = TaskQuadrant.Unclassified;
+                // Earlier builds could mark a completed child as suspended.
+                if (item.CompletedUtc.HasValue) item.Suspended = false;
                 item.GroupName = WorkItem.NormalizeGroupName(item.GroupName);
                 if (!ValidAttachedImages(item.Images, item.Notes, true))
                     throw new InvalidDataException("Invalid WorkDesk task image.");

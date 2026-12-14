@@ -40,6 +40,8 @@ namespace WorkDesk
                     CheckGlobalShortcut(store);
                 }
                 else if (args.Contains("--appearance")) CheckWorkspaceAppearance(store);
+                else if (args.Contains("--archive-pagination")) CheckArchivePagination(store);
+                else if (args.Contains("--image-preview")) CheckOriginalImagePreview();
                 else if (args.Contains("--subtasks"))
                 {
                     CheckSubtasks(store);
@@ -62,10 +64,13 @@ namespace WorkDesk
             }
             finally
             {
-                File.Delete(store.FilePath);
-                File.Delete(store.FilePath + ".bak");
-                File.Delete(store.FilePath + ".tmp");
-                if (Directory.Exists(folder) && !Directory.EnumerateFileSystemEntries(folder).Any()) Directory.Delete(folder);
+                if (Directory.Exists(folder))
+                {
+                    File.Delete(store.FilePath);
+                    File.Delete(store.FilePath + ".bak");
+                    File.Delete(store.FilePath + ".tmp");
+                    if (!Directory.EnumerateFileSystemEntries(folder).Any()) Directory.Delete(folder);
+                }
             }
         }
 
@@ -211,6 +216,8 @@ namespace WorkDesk
             CheckDashboardVirtualization(store);
             CheckDashboardRefreshOnRestore(store);
             CheckTaskArchiving(store);
+            CheckArchivePagination(store);
+            CheckOriginalImagePreview();
             CheckHelpPage(store);
             CheckDailySummaryPrefill(store);
             CheckSummaryFormatting(store);
@@ -663,6 +670,7 @@ namespace WorkDesk
             var desk = new MainWindow(store, store.Load());
             desk.Show();
             var pendingRows = desk.Element<ItemsControl>("TaskRows");
+            var doneAt = desk.State.FindTask(done.Id).CompletedUtc;
             var parentCheck = Find<CheckBox>(pendingRows, "标记完成：准备季度复盘");
             DismissSubtaskPrompt(desk, delegate { parentCheck.IsChecked = true; });
             Check(parentCheck.IsChecked == false && !store.Load().FindTask(parent.Id).CompletedUtc.HasValue,
@@ -674,6 +682,45 @@ namespace WorkDesk
                 Check(editor.IsVisible && !store.Load().FindTask(parent.Id).CompletedUtc.HasValue,
                     "The task editor enforces the same completion rule.");
             });
+            var deskFilters = desk.Element<WrapPanel>("Filters").Children.Cast<Button>().ToArray();
+            WithEditor(Find<Border>(pendingRows, "编辑事项：" + parent.Title), editor => {
+                Descendants<CheckBox>(editor).Single(box => Equals(box.Content, "挂起事项")).IsChecked = true;
+                Click(Descendants<Button>(editor).Single(button => Equals(button.Content, "保存事项")));
+            });
+            Check(desk.Element<TextBlock>("PendingCount").Text == "0" &&
+                Descendants<TextBlock>(pendingRows).Any(label => label.Text.StartsWith("没有待办事项。")) &&
+                store.Load().Tasks.Count(item => item.Suspended) == 2, "Suspending the parent removes unfinished tasks from Pending.");
+            Click(deskFilters[(int)TaskFilter.Suspended]);
+            var doneRow = Find<Border>(pendingRows, "编辑事项：" + done.Title);
+            Check(pendingRows.Items.Count == 3 && AutomationProperties.GetItemStatus(doneRow) == "已完成",
+                "A completed child appears under its suspended parent with its completed status.");
+            Click(Find<Button>(pendingRows, "折叠子事项：" + parent.Title));
+            Check(pendingRows.Items.Count == 1, "Collapsing a suspended parent hides both its suspended and completed children.");
+            Click(Find<Button>(pendingRows, "展开子事项：" + parent.Title));
+            Click(deskFilters[(int)TaskFilter.Completed]);
+            var doneCheck = Find<CheckBox>(pendingRows, "恢复待办：" + done.Title);
+            DismissSubtaskPrompt(desk, delegate { doneCheck.IsChecked = false; }, "请先将父事项恢复为待办");
+            Check(doneCheck.IsChecked == true && store.Load().FindTask(done.Id).CompletedUtc == doneAt,
+                "The completed child keeps its completion time and cannot return to Pending under a suspended parent.");
+            Click(deskFilters[(int)TaskFilter.Suspended]);
+            WithEditor(Find<Border>(pendingRows, "编辑事项：" + child.Title), editor => {
+                var suspension = Descendants<CheckBox>(editor).Single(box => Equals(box.Content, "挂起事项"));
+                Check(suspension.IsChecked == true && !suspension.IsEnabled, "A child stays suspended while its parent is suspended.");
+            });
+            foreach (var task in new[] { parent, child })
+            {
+                WithEditor(Find<Border>(pendingRows, "编辑事项：" + task.Title), editor => {
+                    Descendants<CheckBox>(editor).Single(box => Equals(box.Content, "挂起事项")).IsChecked = false;
+                    Click(Descendants<Button>(editor).Single(button => Equals(button.Content, "保存事项")));
+                });
+                if (task.Id == parent.Id)
+                    Check(pendingRows.Items.Count == 1 && !Descendants<Border>(pendingRows).Any(
+                        row => AutomationProperties.GetName(row) == "编辑事项：" + done.Title),
+                        "Resuming the parent removes its completed child from the suspended view.");
+            }
+            Click(deskFilters[(int)TaskFilter.Pending]);
+            Check(desk.Element<TextBlock>("PendingCount").Text == "2" && store.Load().FindTask(done.Id).CompletedUtc.HasValue,
+                "Resuming restores the pending count and preserves an existing completion.");
             bool openedFromEditor = false;
             rootRow = Find<Border>(pendingRows, "编辑事项：准备季度复盘");
             WithEditor(rootRow, editor => {
@@ -1902,6 +1949,167 @@ namespace WorkDesk
             window.Close();
         }
 
+        private static void CheckOriginalImagePreview()
+        {
+            const int width = 1800;
+            const int height = 1200;
+            var pixels = new byte[width * height * 4];
+            byte[] firstPixel = { 12, 56, 209, 255 };
+            firstPixel.CopyTo(pixels, 0);
+            var bitmap = BitmapSource.Create(width, height, 96, 96, PixelFormats.Bgra32, null, pixels, width * 4);
+            var image = new SummaryImage { Id = Guid.NewGuid().ToString("N"), Png = SummaryImageCodec.Encode(bitmap) };
+            var body = new WorkSummary { Text = image.Marker, Images = new List<SummaryImage> { image } };
+            var clickCount = typeof(MouseButtonEventArgs).GetProperty("ClickCount").GetSetMethod(true);
+            foreach (var editor in new[] {
+                new SummaryEditor(body, message => { throw new InvalidOperationException(message); }),
+                new SummaryEditor(body, message => { throw new InvalidOperationException(message); }, live: true),
+                new SummaryEditor(body, message => { throw new InvalidOperationException(message); }, readOnly: true)
+            })
+            {
+                var host = new Window { Content = editor, Width = 420, Height = 360, ShowActivated = false };
+                host.Show();
+                try
+                {
+                    var figure = (Border)editor.Document.Blocks.OfType<Paragraph>().SelectMany(block =>
+                        block.Inlines.OfType<InlineUIContainer>()).Single().Child;
+                    Check(((BitmapSource)((Image)figure.Child).Source).PixelWidth < width, "The inline image stays a thumbnail.");
+                    Exception failure = null;
+                    host.Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(delegate {
+                        var preview = Application.Current.Windows.OfType<Window>().SingleOrDefault(candidate => candidate.Owner == host);
+                        try
+                        {
+                            Check(preview != null && preview.IsVisible, "Double-click opens an original image window owned by its editor.");
+                            var picture = Find<Image>(preview, "原图");
+                            var source = new FormatConvertedBitmap((BitmapSource)picture.Source, PixelFormats.Bgra32, null, 0);
+                            var actualPixel = new byte[4];
+                            source.CopyPixels(new Int32Rect(0, 0, 1, 1), actualPixel, 4, 0);
+                            var dpi = VisualTreeHelper.GetDpi(preview);
+                            var scroll = (ScrollViewer)preview.Content;
+                            Check(source.PixelWidth == width && source.PixelHeight == height && actualPixel.SequenceEqual(firstPixel) &&
+                                Math.Abs(picture.Width * dpi.DpiScaleX - width) < 1 && Math.Abs(picture.Height * dpi.DpiScaleY - height) < 1 &&
+                                scroll.HorizontalScrollBarVisibility == ScrollBarVisibility.Auto && scroll.VerticalScrollBarVisibility == ScrollBarVisibility.Auto,
+                                "The viewer displays the full saved bitmap at native pixel size with two-axis scrolling.");
+                            preview.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(preview), 0, Key.Escape) {
+                                RoutedEvent = UIElement.PreviewKeyDownEvent
+                            });
+                            Check(!preview.IsVisible, "Escape closes the original image window.");
+                        }
+                        catch (Exception ex) { failure = ex; }
+                        finally { if (preview != null && preview.IsVisible) preview.Close(); }
+                    }));
+                    var click = new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left) {
+                        RoutedEvent = UIElement.PreviewMouseLeftButtonDownEvent
+                    };
+                    clickCount.Invoke(click, new object[] { 2 });
+                    figure.RaiseEvent(click);
+                    host.Dispatcher.Invoke(DispatcherPriority.ApplicationIdle, new Action(delegate { }));
+                    if (failure != null) throw new InvalidOperationException("Original image preview failed.", failure);
+                    Check(editor.ReadMarkdown() == body.Text, "Opening the original image preserves the attachment and document.");
+                }
+                finally { host.Close(); }
+            }
+        }
+
+        private static void CheckArchivePagination(StateStore store)
+        {
+            var archiveStore = new StateStore(Path.Combine(Path.GetDirectoryName(store.FilePath), "pagination"));
+            var earlier = new DateTime(2026, 10, 15, 12, 0, 0, DateTimeKind.Local).ToUniversalTime();
+            var recent = earlier.AddMonths(1);
+            var state = new WorkState();
+            for (int i = 1; i <= 101; i++)
+                state.Tasks.Add(new WorkItem { Title = "近期归档 " + i, ArchivedUtc = recent.AddMinutes(-i) });
+            for (int i = 1; i <= 55; i++)
+                state.Tasks.Add(new WorkItem { Title = "早期归档 " + i, ArchivedUtc = earlier.AddMinutes(-i) });
+            var archived = state.Tasks.Single(item => item.Title == "近期归档 101");
+            var pixel = BitmapSource.Create(1, 1, 96, 96, PixelFormats.Bgra32, null, new byte[] { 12, 56, 209, 255 }, 4);
+            var picture = new SummaryImage { Id = Guid.NewGuid().ToString("N"), Png = SummaryImageCodec.Encode(pixel) };
+            archived.Notes = "第一行详情\n第二行详情\n" + picture.Marker;
+            archived.Images = new List<SummaryImage> { picture };
+            archiveStore.Save(state);
+
+            var window = new MainWindow(archiveStore, archiveStore.Load()) { ShowActivated = false };
+            window.Show();
+            try
+            {
+                Click(window.Element<Button>("ArchiveNav"));
+                var page = window.Element<ContentControl>("OtherPage");
+                var previous = Descendants<Button>(page).Single(button => Equals(button.Content, "上一页"));
+                var next = Descendants<Button>(page).Single(button => Equals(button.Content, "下一页"));
+                var size = Find<ComboBox>(page, "每页条数");
+                Func<int> rowCount = () => Descendants<Button>(page).Count(button =>
+                    AutomationProperties.GetName(button).StartsWith("恢复归档事项："));
+                Func<string, bool> hasText = text => Descendants<TextBlock>(page).Any(label => label.Text == text);
+                Check(rowCount() == 30 && !previous.IsEnabled && next.IsEnabled && hasText("第 1–30 条，共 101 条"),
+                    "The archive realizes only the first 30 rows and reports the selected month's total.");
+                var scroll = window.Element<ScrollViewer>("PageScroll");
+                scroll.ScrollToEnd();
+                window.UpdateLayout();
+                Click(next);
+                window.UpdateLayout();
+                Check(rowCount() == 30 && previous.IsEnabled && hasText("第 31–60 条，共 101 条") && scroll.VerticalOffset == 0,
+                    "Next shows the next 30 rows and returns the scroll position to the top.");
+                Click(previous);
+                Check(hasText("近期归档 1") && !hasText("近期归档 31"), "Previous returns to the newest archive records.");
+
+                size.SelectedItem = 50;
+                Check(rowCount() == 50 && hasText("第 1–50 条，共 101 条"), "Selecting 50 rebuilds the first page at the new size.");
+                size.SelectedItem = 100;
+                Click(next);
+                Check(rowCount() == 1 && !next.IsEnabled && hasText("第 101 条，共 101 条"),
+                    "Selecting 100 leaves the last record alone on a second page.");
+                var archivedRow = Find<Border>(page, "查看归档事项：" + archived.Title);
+                foreach (bool keyboard in new[] { false, true })
+                {
+                    Exception failure = null;
+                    window.Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(delegate {
+                        var detailWindow = Application.Current.Windows.OfType<Window>().SingleOrDefault(candidate =>
+                            candidate.Owner == window && candidate.Title == "归档事项详情" && candidate.IsVisible);
+                        try
+                        {
+                            Check(detailWindow != null, "Mouse and keyboard can open an archived row.");
+                            var details = Find<SummaryEditor>(detailWindow, "事项详情");
+                            var figure = (Border)details.Document.Blocks.OfType<Paragraph>().Single()
+                                .Inlines.OfType<InlineUIContainer>().Single().Child;
+                            var image = (Image)figure.Child;
+                            var renderedPixel = new byte[4];
+                            var bitmap = new FormatConvertedBitmap((BitmapSource)image.Source, PixelFormats.Bgra32, null, 0);
+                            bitmap.CopyPixels(new Int32Rect(0, 0, 1, 1), renderedPixel, 4, 0);
+                            Check(details.IsReadOnly && details.ReadMarkdown() == archived.Notes &&
+                                renderedPixel.SequenceEqual(new byte[] { 12, 56, 209, 255 }) &&
+                                figure.ContextMenu.Items.OfType<MenuItem>().Select(entry => entry.Header)
+                                    .SequenceEqual(new[] { "复制图片", "查看原图" }),
+                                "Archived details show the complete notes and original image content in a read-only window.");
+                        }
+                        catch (Exception ex) { failure = ex; }
+                        finally { if (detailWindow != null) detailWindow.Close(); }
+                    }));
+                    if (keyboard)
+                        archivedRow.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(archivedRow), 0, Key.Enter) {
+                            RoutedEvent = UIElement.KeyDownEvent
+                        });
+                    else
+                        archivedRow.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left) {
+                            RoutedEvent = UIElement.MouseLeftButtonUpEvent
+                        });
+                    window.Dispatcher.Invoke(DispatcherPriority.ApplicationIdle, new Action(delegate { }));
+                    if (failure != null) throw new InvalidOperationException("Archive detail check failed.", failure);
+                }
+                Check(rowCount() == 1 && archiveStore.Load().FindTask(archived.Id).ArchivedUtc.HasValue,
+                    "Closing the detail window preserves the archive page and the archived record.");
+                Click(Find<Button>(page, "恢复归档事项：近期归档 101"));
+                Check(rowCount() == 100 && !previous.IsEnabled && !next.IsEnabled && hasText("第 1–100 条，共 100 条"),
+                    "Restoring the only item on the last page returns to the previous valid page.");
+
+                size.SelectedItem = 30;
+                Click(next);
+                var months = Find<ComboBox>(page, "归档月份");
+                months.SelectedItem = months.Items[1];
+                Check(rowCount() == 30 && !previous.IsEnabled && hasText("第 1–30 条，共 55 条") && hasText("早期归档 1"),
+                    "Changing the month returns to its first page and preserves the chosen size.");
+            }
+            finally { window.Close(); }
+        }
+
         private static void CheckTaskArchiving(StateStore store)
         {
             var now = DateTimeOffset.Now;
@@ -2173,8 +2381,9 @@ namespace WorkDesk
             var list = window.TaskListScroll;
             var rows = window.Element<ItemsControl>("TaskRows");
             var tabs = window.Element<WrapPanel>("Filters");
-            Check(tabs.Children.Count == 5 && ((Button)tabs.Children[(int)TaskFilter.CompletedToday]).Content as string == "今日完成",
-                "The task list offers a Today Completed filter.");
+            Check(tabs.Children.Count == 6 && ((Button)tabs.Children[(int)TaskFilter.CompletedToday]).Content as string == "今日完成" &&
+                ((Button)tabs.Children[(int)TaskFilter.Suspended]).Content as string == "已挂起",
+                "The task list offers Today Completed and Suspended filters.");
             state.Tasks.Add(new WorkItem { Title = "昨天完成示例", CompletedUtc = DateTime.Today.AddTicks(-1).ToUniversalTime() });
             Click((Button)tabs.Children[(int)TaskFilter.CompletedToday]);
             Check(rows.Items.Count == 1 && AutomationProperties.GetItemStatus(tabs.Children[(int)TaskFilter.CompletedToday]) == "已选中",

@@ -124,7 +124,7 @@ namespace WorkDesk
             var day = DateTime.Today;
             var ids = state.FocusItems(day).Select(item => item.Id).ToList();
             if (ids.Count >= state.FocusLimit || ids.Contains(id) ||
-                !state.Tasks.Any(item => item.Id == id && !item.CompletedUtc.HasValue && !item.ArchivedUtc.HasValue)) return;
+                !state.Tasks.Any(item => item.Id == id && item.IsPending)) return;
             ids.Add(id);
             SaveFocus(day, ids);
         }
@@ -316,7 +316,7 @@ namespace WorkDesk
         private void AssignQuadrant(string id, TaskQuadrant quadrant)
         {
             var next = state.Copy();
-            var item = next.Tasks.Find(task => task.Id == id && !task.CompletedUtc.HasValue && !task.ArchivedUtc.HasValue);
+            var item = next.Tasks.Find(task => task.Id == id && task.IsPending);
             if (item == null || item.Quadrant == quadrant) return;
             item.Quadrant = quadrant;
             Commit(next);

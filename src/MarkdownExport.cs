@@ -288,19 +288,20 @@ namespace WorkDesk
         {
             var focus = state.FocusItems(now.Date);
             var quadrants = new[] { "待判断", "重要且紧急", "重要不紧急", "紧急不重要", "不重要不紧急" };
-            foreach (var group in new[] { TaskFilter.Pending, TaskFilter.Completed, TaskFilter.Archived })
+            foreach (var group in new[] { TaskFilter.Pending, TaskFilter.Completed, TaskFilter.Suspended, TaskFilter.Archived })
             {
                 var items = state.FilterTasks(group, now).Where(item => included == null || included.Contains(item.Id)).ToArray();
-                if (group == TaskFilter.Archived && items.Length == 0) continue;
-                string label = group == TaskFilter.Archived ? "已归档" : group == TaskFilter.Completed ? "已完成" : "待处理";
+                if ((group == TaskFilter.Archived || group == TaskFilter.Suspended) && items.Length == 0) continue;
+                string label = group == TaskFilter.Archived ? "已归档" : group == TaskFilter.Suspended ? "已挂起" :
+                    group == TaskFilter.Completed ? "已完成" : "待处理";
                 output.Append(heading).Append(' ').Append(label).Append("\n\n");
                 foreach (var item in items)
                 {
-                    output.Append(item.CompletedUtc.HasValue ? "- [x] " : "- [ ] ").Append(Escape(Normalize(item.Title).Replace('\n', ' '))).Append('\n');
+                    output.Append(!item.Suspended && item.CompletedUtc.HasValue ? "- [x] " : "- [ ] ").Append(Escape(Normalize(item.Title).Replace('\n', ' '))).Append('\n');
                     output.Append("  - 事项标识：").Append(item.Id).Append('\n');
                     if (item.ParentId != null) output.Append("  - 父事项标识：").Append(item.ParentId).Append('\n');
                     if (item.GroupName != null) output.Append("  - 分组：").Append(Escape(item.GroupName)).Append('\n');
-                    output.Append("  - 状态：").Append(item.CompletedUtc.HasValue ? "已完成" : "待处理").Append('\n');
+                    output.Append("  - 状态：").Append(item.Suspended ? "已挂起" : item.CompletedUtc.HasValue ? "已完成" : "待处理").Append('\n');
                     int focusIndex = Array.FindIndex(focus, task => task.Id == item.Id);
                     output.Append("  - 今日重点：").Append(focusIndex >= 0 ? "是" : "否")
                         .Append("（").Append(WorkState.PeriodKey(now.Date, false)).Append("）").Append('\n');

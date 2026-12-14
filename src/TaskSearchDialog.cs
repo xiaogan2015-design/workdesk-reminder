@@ -203,7 +203,8 @@ namespace WorkDesk
             var hit = matches.SelectedItem as TaskSearchHit;
             edit.IsEnabled = hit != null && hit.CanEdit;
             if (hit == null) { details.Clear(); return; }
-            details.Text = hit.Item.Title + Environment.NewLine + hit.Source + "　·　" + taskCaption(hit.Item);
+            details.Text = hit.Item.Title + Environment.NewLine + hit.Source + "　·　" +
+                (hit.Item.Suspended ? StatusTone.Suspended.Label + "　·　" : "") + taskCaption(hit.Item);
             if (hit.Item.GroupName != null) details.Text += "　·　分组：" + hit.Item.GroupName;
             if (!String.IsNullOrWhiteSpace(hit.Item.Notes))
                 details.Text += Environment.NewLine + SummaryImage.Reference.Replace(hit.Item.Notes, "[图片]");

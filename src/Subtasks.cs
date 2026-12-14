@@ -25,8 +25,11 @@ namespace WorkDesk
             foreach (var item in list)
             {
                 if (item.ParentId != null && visibleParents.Contains(item.ParentId)) continue;
-                var visibleChildren = children[item.Id];
                 var allChildren = activeChildren[item.Id];
+                var visibleChildren = children[item.Id];
+                if (filter == TaskFilter.Suspended && item.Suspended)
+                    visibleChildren = visibleChildren.Concat(allChildren.Where(child => child.CompletedUtc.HasValue)
+                        .OrderByDescending(child => child.CompletedUtc));
                 bool hasVisibleChildren = visibleChildren.Any();
                 var key = Tuple.Create(filter, item.Id);
                 bool expanded = hasVisibleChildren && !collapsedSubtasks.Contains(key);
@@ -126,9 +129,10 @@ namespace WorkDesk
                 else
                 {
                     var parent = state.FindTask(item.ParentId);
-                    if (parent == null || !parent.CompletedUtc.HasValue) return true;
+                    if (parent == null || (!parent.CompletedUtc.HasValue && !parent.Suspended)) return true;
                     heading = "请先将父事项恢复为待办";
-                    message = "「" + parent.Title + "」已完成。将它恢复为待办后，再恢复此子事项。";
+                    message = "「" + parent.Title + "」" + (parent.Suspended ? "已挂起" : "已完成") +
+                        "。将它恢复为待办后，再恢复此子事项。";
                     if (parent.ArchivedUtc.HasValue) message += "\n父事项可在「事项归档」中恢复到工作台。";
                 }
             }

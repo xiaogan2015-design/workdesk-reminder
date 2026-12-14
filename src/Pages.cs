@@ -31,6 +31,13 @@ namespace WorkDesk
         private TextBlock archiveCount;
         private ComboBox archiveMonthPicker;
         private bool updatingArchiveMonths;
+        private WrapPanel archivePager;
+        private TextBlock archiveRange;
+        private Button archivePrevious;
+        private Button archiveNext;
+        private WorkItem[] archiveMonthItems = new WorkItem[0];
+        private int archivePageSize = 30;
+        private int archivePageIndex;
         private Border archiveSettingsCard;
         private DateTime summaryDate;
         private DateTime summaryAnchor;
@@ -225,12 +232,100 @@ namespace WorkDesk
             content.Children.Add(header);
             archiveMonthPicker = new ComboBox { Width = 132, HorizontalAlignment = HorizontalAlignment.Left, MaxDropDownHeight = 270 };
             Ui.Label(content, "归档月份", archiveMonthPicker);
-            archiveMonthPicker.SelectionChanged += delegate { if (!updatingArchiveMonths) RenderArchivedMonth(); };
+            archiveMonthPicker.SelectionChanged += delegate {
+                if (updatingArchiveMonths) return;
+                archivePageIndex = 0;
+                RenderArchivedMonth();
+                Element<ScrollViewer>("PageScroll").ScrollToTop();
+            };
             archiveRows = new StackPanel();
             archiveRows.Margin = new Thickness(0, 10, 0, 0);
             content.Children.Add(archiveRows);
+            content.Children.Add(BuildArchivePager());
             RefreshArchivedTasks();
             SetPage(DeskPage.Archive, "事项归档", Ui.Card(content));
+        }
+
+        private WrapPanel BuildArchivePager()
+        {
+            archivePager = new WrapPanel { Margin = new Thickness(0, 14, 0, 0) };
+            archiveRange = Ui.Text("", "Hint");
+            archiveRange.VerticalAlignment = VerticalAlignment.Center;
+            archiveRange.Margin = new Thickness(0, 0, 14, 0);
+            archivePager.Children.Add(archiveRange);
+            archivePrevious = Ui.Button("上一页", delegate { ShowArchivePage(archivePageIndex - 1); }, "Quiet");
+            archiveNext = Ui.Button("下一页", delegate { ShowArchivePage(archivePageIndex + 1); }, "Quiet");
+            archivePrevious.Margin = new Thickness(0, 0, 6, 0);
+            archiveNext.Margin = new Thickness(0, 0, 14, 0);
+            archivePager.Children.Add(archivePrevious);
+            archivePager.Children.Add(archiveNext);
+            var pageSize = new ComboBox { ItemsSource = new[] { 30, 50, 100 }, SelectedItem = archivePageSize,
+                Width = 80, VerticalAlignment = VerticalAlignment.Center };
+            AutomationProperties.SetName(pageSize, "每页条数");
+            var sizeLabel = Ui.Text("每页", "Hint");
+            sizeLabel.VerticalAlignment = VerticalAlignment.Center;
+            sizeLabel.Margin = new Thickness(0, 0, 6, 0);
+            archivePager.Children.Add(sizeLabel);
+            archivePager.Children.Add(pageSize);
+            pageSize.SelectionChanged += delegate {
+                if (pageSize.SelectedItem == null) return;
+                archivePageSize = (int)pageSize.SelectedItem;
+                ShowArchivePage(0);
+            };
+            return archivePager;
+        }
+
+        private void ShowArchivePage(int index)
+        {
+            archivePageIndex = index;
+            RenderArchivePage();
+            Element<ScrollViewer>("PageScroll").ScrollToTop();
+        }
+
+        private void ShowArchivedTask(WorkItem item, string status)
+        {
+            var dialog = new Window {
+                Owner = this, Title = "归档事项详情", ShowInTaskbar = false,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                Width = Math.Min(690, SystemParameters.WorkArea.Width),
+                Height = Math.Min(540, SystemParameters.WorkArea.Height)
+            };
+            dialog.SetResourceReference(FontFamilyProperty, "InterfaceFont");
+            dialog.SetResourceReference(ForegroundProperty, "Ink");
+            dialog.SetResourceReference(BackgroundProperty, "Canvas");
+
+            var panel = new DockPanel();
+            var header = new StackPanel { Margin = new Thickness(0, 0, 0, 12) };
+            var title = Ui.Text(item.Title, "SectionTitle");
+            title.TextWrapping = TextWrapping.Wrap;
+            header.Children.Add(title);
+            var metadata = Ui.Text(status + "  ·  " + TaskCaption(item) + "\n归档于 " +
+                item.ArchivedUtc.Value.ToLocalTime().ToString("yyyy-MM-dd HH:mm", Chinese), "Hint");
+            metadata.TextWrapping = TextWrapping.Wrap;
+            header.Children.Add(metadata);
+            DockPanel.SetDock(header, Dock.Top);
+            panel.Children.Add(header);
+
+            var close = Ui.Button("关闭", delegate { dialog.Close(); }, "Quiet");
+            close.IsCancel = true;
+            close.HorizontalAlignment = HorizontalAlignment.Right;
+            close.Margin = new Thickness(0, 10, 0, 0);
+            DockPanel.SetDock(close, Dock.Bottom);
+            panel.Children.Add(close);
+            var feedback = Ui.Text("", "Hint");
+            feedback.TextWrapping = TextWrapping.Wrap;
+            DockPanel.SetDock(feedback, Dock.Bottom);
+            panel.Children.Add(feedback);
+
+            var details = new SummaryEditor(new WorkSummary {
+                Text = String.IsNullOrWhiteSpace(item.Notes) ? "此事项没有详情。" : item.Notes, Images = item.Images
+            }, message => feedback.Text = message, readOnly: true) { Style = Ui.Style("SummarySurface"), MinHeight = 0 };
+            AutomationProperties.SetName(details, "事项详情");
+            panel.Children.Add(details);
+            var card = Ui.Card(panel);
+            card.Margin = new Thickness(13);
+            dialog.Content = card;
+            dialog.ShowDialog();
         }
 
         private void OpenTaskSearch(string phrase = null)
@@ -249,27 +344,49 @@ namespace WorkDesk
             archiveMonthPicker.IsEnabled = months.Length != 0;
             archiveMonthPicker.SelectedItem = months.Contains(selected) ? selected : months.FirstOrDefault();
             updatingArchiveMonths = false;
+            if (!Equals(selected, archiveMonthPicker.SelectedItem)) archivePageIndex = 0;
             RenderArchivedMonth();
         }
 
         private void RenderArchivedMonth()
         {
-            archiveRows.Children.Clear();
             string month = archiveMonthPicker.SelectedItem as string;
             archiveCount.Text = "已归档";
-            if (month == null)
-            {
-                archiveRows.Children.Add(Ui.Text("暂无归档事项。可在归档设置中启用自动归档。", "Hint"));
-                return;
-            }
+            archiveMonthItems = new WorkItem[0];
+            string emptyMessage = "暂无归档事项。可在归档设置中启用自动归档。";
             try
             {
-                var now = DateTimeOffset.Now;
-                var items = state.ArchivedTasksIn(month).ToArray();
-                archiveCount.Text += " · " + items.Length.ToString(Chinese) + " 项";
-                foreach (var item in items) archiveRows.Children.Add(TaskRow(item, now));
+                if (month != null)
+                {
+                    archiveMonthItems = state.ArchivedTasksIn(month).ToArray();
+                    archiveCount.Text += " · " + archiveMonthItems.Length.ToString(Chinese) + " 项";
+                }
             }
-            catch (Exception ex) { archiveRows.Children.Add(Ui.Text("无法读取该月归档。\n" + ex.Message, "Hint")); }
+            catch (Exception ex) { emptyMessage = "无法读取该月归档。\n" + ex.Message; }
+            RenderArchivePage(emptyMessage);
+        }
+
+        private void RenderArchivePage(string emptyMessage = null)
+        {
+            archiveRows.Children.Clear();
+            int count = archiveMonthItems.Length;
+            archivePager.Visibility = count == 0 ? Visibility.Collapsed : Visibility.Visible;
+            if (count == 0)
+            {
+                archiveRows.Children.Add(Ui.Text(emptyMessage ?? "暂无归档事项。", "Hint"));
+                return;
+            }
+            int lastPage = (count - 1) / archivePageSize;
+            archivePageIndex = Math.Max(0, Math.Min(archivePageIndex, lastPage));
+            int start = archivePageIndex * archivePageSize;
+            int end = Math.Min(start + archivePageSize, count);
+            string range = start + 1 == end ? end.ToString(Chinese) : String.Format(Chinese, "{0}–{1}", start + 1, end);
+            archiveRange.Text = String.Format(Chinese, "第 {0} 条，共 {1} 条", range, count);
+            archivePrevious.IsEnabled = archivePageIndex > 0;
+            archiveNext.IsEnabled = archivePageIndex < lastPage;
+            var now = DateTimeOffset.Now;
+            for (int i = start; i < end; i++)
+                archiveRows.Children.Add(TaskRow(archiveMonthItems[i], now));
         }
 
         internal void RefreshTaskViews()

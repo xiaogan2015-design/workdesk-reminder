@@ -168,6 +168,7 @@ namespace WorkDesk
         private readonly SummaryEditor notes;
         private readonly CheckBox scheduled = new CheckBox { Content = "设置截止时间" };
         private readonly CheckBox completed = new CheckBox { Content = "记录为已完成" };
+        private readonly CheckBox suspended = new CheckBox { Content = "挂起事项" };
         private readonly TextBox lead = new TextBox { Width = 72, MaxLength = 5, HorizontalAlignment = HorizontalAlignment.Left };
         private readonly DateTimeInput dueInput;
         private readonly DateTimeInput completedInput;
@@ -201,6 +202,7 @@ namespace WorkDesk
             lead.Text = original.LeadMinutes.ToString(CultureInfo.InvariantCulture);
             scheduled.IsChecked = item == null || original.DueUtc.HasValue;
             completed.IsChecked = original.CompletedUtc.HasValue;
+            suspended.IsChecked = original.Suspended;
             dueInput = new DateTimeInput("截止", original.DueUtc.HasValue ? original.DueUtc.Value.ToLocalTime() : initialDeadline);
             completedInput = new DateTimeInput("完成", original.CompletedUtc.HasValue ? original.CompletedUtc.Value.ToLocalTime() : DateTime.Now);
 
@@ -239,6 +241,7 @@ namespace WorkDesk
             form.Children.Add(detailGroup);
             scheduled.Style = Ui.Style("FormToggle");
             completed.Style = Ui.Style("FormToggle");
+            suspended.Style = Ui.Style("FormToggle");
             var schedulePanel = new StackPanel();
             schedulePanel.Children.Add(scheduled);
             var scheduleFields = new StackPanel();
@@ -253,7 +256,16 @@ namespace WorkDesk
             schedulePanel.Children.Add(scheduleFields);
             form.Children.Add(Ui.FormGroup(schedulePanel));
             var completionPanel = new StackPanel();
-            completionPanel.Children.Add(completed);
+            var statusOptions = new WrapPanel();
+            statusOptions.Children.Add(completed);
+            suspended.Margin = new Thickness(16, 0, 0, 0);
+            bool canChangeSuspension = parent == null || !parent.Suspended;
+            statusOptions.Children.Add(suspended);
+            completionPanel.Children.Add(statusOptions);
+            if (!canChangeSuspension && original.Suspended)
+                completionPanel.Children.Add(Ui.Text("恢复子事项前，请先取消父事项的挂起。", "Hint"));
+            else if (original.ParentId == null && owner.State.HasTaskChildren(original.Id))
+                completionPanel.Children.Add(Ui.Text("挂起此事项时，未完成的子事项也会一起挂起。", "Hint"));
             completedInput.Margin = new Thickness(0, 9, 0, 0);
             completionPanel.Children.Add(completedInput);
             form.Children.Add(Ui.FormGroup(completionPanel));
@@ -261,12 +273,12 @@ namespace WorkDesk
             planning.Children.Add(Ui.Text("工作规划", "SectionTitle"));
             var focusItems = owner.State.FocusItems(DateTime.Today);
             todayFocus.IsChecked = focusItems.Any(task => task.Id == original.Id);
-            todayFocus.IsEnabled = todayFocus.IsChecked == true || focusItems.Length < owner.State.FocusLimit;
+            bool focusAvailable = todayFocus.IsChecked == true || focusItems.Length < owner.State.FocusLimit;
             todayFocus.Style = Ui.Style("FormToggle");
             todayFocus.Margin = new Thickness(0, 9, 0, 0);
             AutomationProperties.SetName(todayFocus, "设为今日重点");
             planning.Children.Add(todayFocus);
-            if (!todayFocus.IsEnabled)
+            if (!focusAvailable)
                 planning.Children.Add(Ui.Text("今日重点已满 " + owner.State.FocusLimit + " 项，可在工作规划中移除后再加入。", "Hint"));
             quadrant.SelectedIndex = (int)original.Quadrant;
             Ui.Label(planning, "四象限分类", quadrant);
@@ -274,8 +286,14 @@ namespace WorkDesk
 
             Action updateFields = delegate {
                 scheduleFields.Visibility = scheduled.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
-                completedInput.Visibility = completed.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+                bool onHold = suspended.IsChecked == true;
+                suspended.IsEnabled = canChangeSuspension && completed.IsChecked != true;
+                completed.IsEnabled = !onHold;
+                completedInput.Visibility = !onHold && completed.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+                todayFocus.IsEnabled = !onHold && focusAvailable;
             };
+            suspended.Checked += delegate { updateFields(); };
+            suspended.Unchecked += delegate { updateFields(); };
             scheduled.Checked += delegate { updateFields(); };
             scheduled.Unchecked += delegate { updateFields(); };
             completed.Checked += delegate { updateFields(); };
@@ -291,10 +309,10 @@ namespace WorkDesk
                 var delete = Ui.Button("删除事项", Delete);
                 delete.Foreground = Ui.Color("#A12F49");
                 actions.Children.Add(delete);
-                if (original.ParentId == null && !original.CompletedUtc.HasValue)
+                if (original.ParentId == null && original.IsPending)
                 {
                     var child = Ui.Button("新建子事项", delegate {
-                        if (completed.IsChecked == true) { error.Text = "请保留父事项为待办，再新建子事项。"; return; }
+                        if (completed.IsChecked == true || suspended.IsChecked == true) { error.Text = "请保留父事项为待办，再新建子事项。"; return; }
                         CreateSubtask = true;
                         Save(this, new RoutedEventArgs());
                         if (DialogResult != true) CreateSubtask = false;
@@ -351,7 +369,8 @@ namespace WorkDesk
                     return;
                 }
             }
-            if (completed.IsChecked == true)
+            bool onHold = suspended.IsChecked == true;
+            if (!onHold && completed.IsChecked == true)
             {
                 if (!completedInput.TryUtc(original.CompletedUtc, out value) || value > DateTime.UtcNow)
                 {
@@ -370,6 +389,7 @@ namespace WorkDesk
             result.Images = images.Count == 0 ? null : images;
             result.SetSchedule(deadline, minutes);
             result.SetCompletion(finished);
+            result.Suspended = onHold;
             result.Quadrant = (TaskQuadrant)quadrant.SelectedIndex;
             if (persist(result, todayFocus.IsChecked == true)) DialogResult = true;
             else error.Text = "事项未保存。请检查数据文件的访问权限和磁盘空间后重试。";
